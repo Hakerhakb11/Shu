@@ -1,6 +1,8 @@
 """SQLAlchemy database models for Catalog Service."""
 
 from sqlalchemy import (
+    JSON,
+    CheckConstraint,
     Column,
     DateTime,
     Float,
@@ -9,6 +11,7 @@ from sqlalchemy import (
     Integer,
     String,
     Text,
+    UniqueConstraint,
     func,
 )
 from sqlalchemy.orm import declarative_base, relationship
@@ -38,6 +41,7 @@ class ItemModel(Base):
     title = Column(String(255), nullable=False, index=True)
     author = Column(String(255), nullable=False, index=True)
     description = Column(Text, nullable=False)
+    description_attribution = Column(JSON, nullable=True)
     price = Column(Float, nullable=False, index=True)
     category_id = Column(
         Integer, ForeignKey("categories.id", ondelete="RESTRICT"), nullable=False, index=True
@@ -98,3 +102,84 @@ class ItemStockModel(Base):
     quantity = Column(Integer, nullable=False, default=1)
 
     item = relationship("ItemModel", back_populates="stock")
+
+
+class BookEditionModel(Base):
+    __tablename__ = "book_editions"
+
+    key = Column(String(72), primary_key=True)
+    isbn = Column(String(13), unique=True)
+    title_key = Column(String(255), nullable=False)
+    author_key = Column(String(255), nullable=False)
+    edition_key = Column(String(64), index=True)
+    work_id = Column(String(32), index=True)
+    metadata_json = Column(JSON, nullable=False)
+
+
+class BookAuthorModel(Base):
+    __tablename__ = "book_authors"
+
+    source_id = Column(String(32), primary_key=True)
+    name = Column(String(255), nullable=False)
+
+
+class BookWorkModel(Base):
+    __tablename__ = "book_works"
+
+    source_id = Column(String(32), primary_key=True)
+    title = Column(String(255), nullable=False)
+    authors = Column(JSON, nullable=False)
+    genres = Column(JSON, nullable=False)
+
+
+class BookDescriptionModel(Base):
+    __tablename__ = "book_descriptions"
+
+    id = Column(Integer, primary_key=True)
+    edition_id = Column(String(72), ForeignKey("book_editions.key"), index=True)
+    work_id = Column(String(32), index=True)
+    submission = Column(JSON)
+    seller_id = Column(String(100))
+    state = Column(String(12), nullable=False)
+    description = Column(Text, nullable=False)
+    language = Column(String(16))
+    attribution = Column(JSON)
+    origin_key = Column(String(255), unique=True)
+    published_key = Column(String(72), unique=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    __table_args__ = (
+        CheckConstraint("state IN ('pending', 'approved', 'rejected')"),
+        Index("ix_book_descriptions_queue", "state", "id"),
+    )
+
+
+class ScanGrantModel(Base):
+    __tablename__ = "book_scan_grants"
+
+    id = Column(Integer, primary_key=True)
+    seller_id = Column(String(100), nullable=False, index=True)
+    reference = Column(String(100), nullable=False, unique=True)
+    capacity = Column(Integer, nullable=False)
+    expires_at = Column(DateTime(timezone=True))
+    __table_args__ = (CheckConstraint("capacity > 0"),)
+
+
+class ScanRequestModel(Base):
+    __tablename__ = "book_scan_requests"
+
+    id = Column(Integer, primary_key=True)
+    seller_id = Column(String(100), nullable=False)
+    request_key = Column(String(128), nullable=False)
+    fingerprint = Column(String(64), nullable=False)
+    grant_id = Column(Integer, ForeignKey("book_scan_grants.id"), nullable=False)
+    lease = Column(String(32), nullable=False, unique=True)
+    started_at = Column(DateTime(timezone=True), nullable=False)
+    lease_until = Column(DateTime(timezone=True), nullable=False)
+    charged = Column(Integer, nullable=False, default=0)
+    outcome = Column(JSON(none_as_null=True))
+    __table_args__ = (
+        UniqueConstraint("seller_id", "request_key"),
+        Index("ix_book_scan_requests_grant_id", "grant_id"),
+        Index("ix_book_scan_requests_rate", "seller_id", "started_at"),
+    )

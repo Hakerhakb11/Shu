@@ -78,6 +78,7 @@ class CatalogService:
         characteristics: list[ItemCharacteristic] | None = None,
         stock: int = 1,
         image_url: str | None = None,
+        description_attribution: dict | None = None,
     ) -> Item:
         """Create a new item by a seller. Initial status is PENDING moderation."""
         role_normalized = str(user_role).upper()
@@ -92,6 +93,7 @@ class CatalogService:
             title=title,
             author=author,
             description=description,
+            description_attribution=description_attribution,
             price=price,
             category_id=category_id,
             seller_id=str(seller_id),
@@ -116,6 +118,7 @@ class CatalogService:
         characteristics: list[ItemCharacteristic] | None = None,
         stock: int | None = None,
         image_url: str | None = None,
+        description_attribution: dict | None = None,
     ) -> Item:
         """Update item details. Allowed for owner (SELLER) or MODERATOR."""
         item = await self.item_repo.get_by_id(item_id)
@@ -130,6 +133,12 @@ class CatalogService:
             if category is None:
                 raise CategoryNotFoundError(category_id)
             item.category_id = category_id
+
+        if description_attribution:
+            item.description_attribution = description_attribution
+        elif description is not None and description != item.description:
+            if item.description_attribution:
+                item.description_attribution = {**item.description_attribution, "modified": True}
 
         item.update_details(
             title=title,

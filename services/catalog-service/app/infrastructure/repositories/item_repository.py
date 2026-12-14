@@ -46,6 +46,7 @@ class ItemRepository(ItemRepositoryInterface):
             title=model.title,
             author=model.author,
             description=model.description,
+            description_attribution=model.description_attribution,
             price=model.price,
             category_id=model.category_id,
             seller_id=str(model.seller_id),
@@ -168,6 +169,7 @@ class ItemRepository(ItemRepositoryInterface):
             title=item.title,
             author=item.author,
             description=item.description,
+            description_attribution=item.description_attribution,
             price=item.price,
             category_id=item.category_id,
             seller_id=str(item.seller_id),
@@ -209,6 +211,7 @@ class ItemRepository(ItemRepositoryInterface):
         model.title = item.title
         model.author = item.author
         model.description = item.description
+        model.description_attribution = item.description_attribution
         model.price = item.price
         model.category_id = item.category_id
         model.image_url = item.image_url

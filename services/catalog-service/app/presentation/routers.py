@@ -4,15 +4,19 @@ import math
 from typing import Any
 
 from fastapi import APIRouter, Depends, Query, status
+from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.application.book_types import BookError
 from app.application.services import CatalogService
 from app.core.dependencies import (
     get_catalog_service,
+    get_db_session,
     require_moderator_role,
     require_seller_or_moderator,
     require_seller_role,
 )
 from app.domain.models import Item, ItemCharacteristic, ItemStatus
+from app.infrastructure.repositories.book_repository import BookRepository
 from app.presentation.schemas import (
     BatchItemResponse,
     BatchItemsRequest,
@@ -59,6 +63,7 @@ def _to_item_response(item: Item) -> ItemResponse:
         title=item.title,
         author=item.author,
         description=item.description,
+        description_attribution=item.description_attribution,
         price=item.price,
         category_id=item.category_id,
         seller_id=str(item.seller_id),
@@ -236,15 +241,22 @@ async def create_item(
     payload: ItemCreateRequest,
     user_info: tuple[str, str] = Depends(require_seller_role),
     service: CatalogService = Depends(get_catalog_service),
+    session: AsyncSession = Depends(get_db_session),
 ) -> ItemResponse:
     user_id, role = user_info
     characteristics = [
         ItemCharacteristic(name=c.name, value=c.value) for c in payload.characteristics
     ]
+    attribution = None
+    if payload.description_source_id is not None:
+        attribution = await BookRepository(session).attribution(
+            payload.description_source_id, payload.description
+        )
     created = await service.create_item(
         title=payload.title,
         author=payload.author,
         description=payload.description,
+        description_attribution=attribution,
         price=payload.price,
         category_id=payload.category_id,
         seller_id=user_id,
@@ -267,6 +279,7 @@ async def update_item(
     payload: ItemUpdateRequest,
     user_info: tuple[str, str] = Depends(require_seller_or_moderator),
     service: CatalogService = Depends(get_catalog_service),
+    session: AsyncSession = Depends(get_db_session),
 ) -> ItemResponse:
     user_id, role = user_info
     characteristics = None
@@ -275,6 +288,13 @@ async def update_item(
             ItemCharacteristic(name=c.name, value=c.value) for c in payload.characteristics
         ]
 
+    attribution = None
+    if payload.description_source_id is not None:
+        if payload.description is None:
+            raise BookError(422, "DESCRIPTION_REQUIRED", "Передайте текст описания.")
+        attribution = await BookRepository(session).attribution(
+            payload.description_source_id, payload.description
+        )
     updated = await service.update_item(
         item_id=item_id,
         user_id=user_id,
@@ -282,6 +302,7 @@ async def update_item(
         title=payload.title,
         author=payload.author,
         description=payload.description,
+        description_attribution=attribution,
         price=payload.price,
         category_id=payload.category_id,
         characteristics=characteristics,

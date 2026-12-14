@@ -72,6 +72,7 @@ class Item:
     category: Category | None = None
     created_at: datetime | None = None
     updated_at: datetime | None = None
+    description_attribution: dict | None = None
 
     def can_be_edited_by(self, user_id: str, role: UserRole | str) -> bool:
         """Moderators and Admins can edit any item; sellers can only edit their own items."""
