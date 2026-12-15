@@ -1,6 +1,8 @@
 """Book metadata, licensed text and the moderation queue."""
 
-from sqlalchemy import case, or_, select, update
+import hashlib
+
+from sqlalchemy import case, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.exc import IntegrityError
@@ -34,8 +36,9 @@ class BookRepository:
         book: BookMetadata, work_id: str | None = None, source_key: str | None = None
     ) -> dict:
         return {
-            "key": book.identity or source_key,
+            "key": book.identity if book.isbn or source_key is None else source_key,
             "isbn": book.isbn,
+            "open_library_id": source_key,
             "title_key": normalize(book.title or "")[:255],
             "author_key": normalize(book.author or "")[:255],
             "edition_key": book.edition_key,
@@ -49,7 +52,7 @@ class BookRepository:
 
     async def edition_for(self, book: BookMetadata) -> Edition | None:
         if book.isbn:
-            edition = await self.session.get(Edition, book.identity)
+            edition = await self.session.scalar(select(Edition).where(Edition.isbn == book.isbn))
         elif book.edition_key:
             matches = list(
                 await self.session.scalars(
@@ -101,7 +104,7 @@ class BookRepository:
             targets = or_(targets, Description.work_id == edition.work_id)
         description = await self.session.scalar(
             select(Description)
-            .where(Description.state == "approved", targets)
+            .where(self.is_published(), targets)
             .order_by(
                 case((Description.language == "ru", 0), else_=1),
                 case((Description.published_key.is_not(None), 0), else_=1),
@@ -110,12 +113,19 @@ class BookRepository:
             )
             .limit(1)
         )
+
         return BookResult(
             edition_id=edition.key,
             book=BookMetadata.model_validate(edition.metadata_json),
             description=description.description if description else None,
             description_id=description.id if description else None,
             attribution=description.attribution if description else None,
+        )
+
+    @staticmethod
+    def is_published():
+        return (Description.state == "approved") & or_(
+            Description.published_key.is_not(None), Description.origin_key.is_not(None)
         )
 
     async def attribution(self, source_id: int, new_text: str) -> dict | None:
@@ -136,10 +146,17 @@ class BookRepository:
             state=row.state,
             book=BookMetadata.model_validate(row.submission),
             description=row.description,
+            edition_id=row.edition_id,
             attribution=row.attribution,
         )
 
     async def submit(self, seller: str, submission: DescriptionSubmission) -> ModerationEntry:
+        book = submission.book
+        if submission.edition_id is not None:
+            edition = await self.session.get(Edition, submission.edition_id)
+            if edition is None:
+                raise BookError(404, "EDITION_NOT_FOUND", "Издание не найдено.")
+            book = BookMetadata.model_validate(edition.metadata_json)
         attribution = None
         if submission.source_description_id is not None:
             attribution = await self.attribution(
@@ -149,7 +166,8 @@ class BookRepository:
             attribution["language"] = submission.language
         row = Description(
             seller_id=seller,
-            submission=submission.book.model_dump(),
+            edition_id=submission.edition_id,
+            submission=book.model_dump(),
             description=submission.description,
             language=submission.language,
             state="pending",
@@ -169,7 +187,12 @@ class BookRepository:
         return [self.moderation_entry(row) for row in rows]
 
     async def decide(self, description_id: int, state: str) -> ModerationEntry:
-        row = await self.session.get(Description, description_id)
+        row = await self.session.scalar(
+            select(Description)
+            .where(Description.id == description_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
         if row is None or row.submission is None:
             raise BookError(404, "DESCRIPTION_NOT_FOUND", "Заявка на модерацию не найдена.")
         if row.state == state:
@@ -179,13 +202,34 @@ class BookRepository:
         values = {"state": state}
         if state == "approved":
             book = BookMetadata.model_validate(row.submission)
-            existing = await self.edition_for(book)
+            existing = (
+                await self.session.get(Edition, row.edition_id)
+                if row.edition_id
+                else await self.edition_for(book)
+            )
             edition_id = existing.key if existing else book.identity
             if existing is None:
                 await self.session.execute(
                     self.insert(Edition).values(self.edition_values(book)).on_conflict_do_nothing()
                 )
-            values.update(edition_id=edition_id, published_key=edition_id)
+                existing = await self.edition_for(book)
+                if existing is not None:
+                    edition_id = existing.key
+            await self.session.scalar(
+                select(Edition.key).where(Edition.key == edition_id).with_for_update()
+            )
+            language = row.language.lower()
+            await self.session.execute(
+                update(Description)
+                .where(
+                    Description.edition_id == edition_id,
+                    func.lower(Description.language) == language,
+                    Description.published_key.is_not(None),
+                )
+                .values(published_key=None)
+            )
+            key = hashlib.sha256(f"{edition_id}|{language}".encode()).hexdigest()
+            values.update(edition_id=edition_id, published_key=key)
         try:
             result = await self.session.execute(
                 update(Description)

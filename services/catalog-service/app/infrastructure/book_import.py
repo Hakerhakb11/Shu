@@ -2,7 +2,7 @@
 
 import hashlib
 import re
-from collections import Counter
+from collections import Counter, defaultdict
 from html.parser import HTMLParser
 from itertools import batched
 from pathlib import Path
@@ -56,7 +56,10 @@ class PlainText(HTMLParser):
 
 
 def doab_fields(row: dict, field: str) -> list[str]:
-    delimiter = r"\|\|" if field == "dc.description.abstract" else r"\|\||;"
+    return doab_values(row, field, r"\|\|" if field == "dc.description.abstract" else r"\|\||;")
+
+
+def doab_values(row: dict, field: str, delimiter: str) -> list[str]:
     return [
         value.strip()
         for key, raw in row.items()
@@ -218,6 +221,7 @@ class BookImport:
                 )
                 self.languages[book.language or "unknown"] += 1
                 count_genres(self.genres, book.genres)
+        records = await self.reconcile_legacy_editions(records)
         await self.insert(Edition, records, "editions")
         # A seller may have created the same ISBN before the first reference import.
         index = {row["key"]: row["work_id"] for row in records if row["work_id"]}
@@ -227,6 +231,62 @@ class BookImport:
                 .where(Edition.key.in_(index), Edition.work_id.is_(None))
                 .values(work_id=case(index, value=Edition.key))
             )
+
+    async def reconcile_legacy_editions(self, records: list[dict]) -> list[dict]:
+        candidates = defaultdict(dict)
+        for record in records:
+            if edition_key := record["edition_key"]:
+                candidates[edition_key][record["key"]] = record
+        if not candidates:
+            return records
+        existing = list(
+            await self.session.scalars(
+                select(Edition)
+                .where(Edition.edition_key.in_(candidates))
+                .order_by(Edition.key)
+                .with_for_update()
+            )
+        )
+        known_keys = {edition.key for edition in existing}
+        candidate_isbns = {record["isbn"] for record in records if record["isbn"]}
+        known_isbns = set(
+            await self.session.scalars(
+                select(Edition.isbn).where(Edition.isbn.in_(candidate_isbns))
+            )
+        )
+        merged = set()
+        enriched_isbns = set(known_isbns)
+        for edition in existing:
+            if edition.key != f"edition:{edition.edition_key}":
+                continue
+            matches = [
+                candidate
+                for candidate in candidates[edition.edition_key].values()
+                if candidate["key"] not in known_keys
+                and (
+                    not candidate["isbn"]
+                    or candidate["isbn"] not in enriched_isbns
+                    or candidate["isbn"] == edition.isbn
+                )
+                and compatible_edition(edition, candidate)
+            ]
+            if len(matches) != 1:
+                continue
+            match = matches[0]
+            merged.add(match["key"])
+            if match["isbn"]:
+                edition.isbn = match["isbn"]
+                enriched_isbns.add(match["isbn"])
+            edition.open_library_id = match["open_library_id"]
+            edition.work_id = match["work_id"] or edition.work_id
+            metadata = {
+                field: value for field, value in match["metadata_json"].items() if value is not None
+            }
+            edition.metadata_json = {**edition.metadata_json, **metadata}
+        if merged:
+            await self.session.flush()
+            self.stats["editions_reconciled"] += len(merged)
+        return [record for record in records if record["key"] not in merged]
 
     async def load_doab(self, path: Path) -> None:
         for batch in batched(sources.doab_records(path, self.limit), 500):
@@ -287,7 +347,13 @@ class BookImport:
                         self.stats["doab_skipped"] += 1
                         continue
                     edition_id = book.identity
-                    if book.isbn is None:
+                    if book.isbn is not None:
+                        existing_key = await self.session.scalar(
+                            select(Edition.key).where(Edition.isbn == book.isbn)
+                        )
+                        if existing_key:
+                            edition_id = existing_key
+                    else:
                         matches = list(
                             await self.session.scalars(
                                 select(Edition.key)
@@ -347,7 +413,7 @@ class BookImport:
     async def report(self) -> dict:
         has_text = exists(
             select(Description.id).where(
-                Description.state == "approved",
+                self.repo.is_published(),
                 or_(
                     Description.edition_id == Edition.key,
                     and_(Edition.work_id.is_not(None), Description.work_id == Edition.work_id),
@@ -369,7 +435,20 @@ class BookImport:
 
 
 def first(row: dict, field: str) -> str | None:
-    return next(iter(doab_fields(row, field)), None)
+    return next(iter(doab_values(row, field, r"\|\|")), None)
+
+
+def compatible_edition(legacy: Edition, incoming: dict) -> bool:
+    if legacy.open_library_id and legacy.open_library_id != incoming["open_library_id"]:
+        return False
+    if legacy.isbn and incoming["isbn"] and legacy.isbn != incoming["isbn"]:
+        return False
+    return all(
+        not legacy.metadata_json.get(field)
+        or not incoming["metadata_json"].get(field)
+        or legacy.metadata_json[field] == incoming["metadata_json"][field]
+        for field in ("pages", "binding")
+    )
 
 
 def genres_from(row: dict) -> list[str]:

@@ -109,6 +109,7 @@ class BookEditionModel(Base):
 
     key = Column(String(72), primary_key=True)
     isbn = Column(String(13), unique=True)
+    open_library_id = Column(String(32))
     title_key = Column(String(255), nullable=False)
     author_key = Column(String(255), nullable=False)
     edition_key = Column(String(64), index=True)

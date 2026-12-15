@@ -95,11 +95,14 @@ class DescriptionSubmission(BaseModel):
     book: BookMetadata
     description: DescriptionText
     language: Language = "ru"
+    edition_id: Annotated[str, Field(min_length=1, max_length=72)] | None = None
     source_description_id: Annotated[int, Field(gt=0)] | None = None
 
     @model_validator(mode="after")
     def identifiable_book(self):
-        if not (self.book.title and self.book.author and self.book.identity):
+        if self.edition_id is None and not (
+            self.book.title and self.book.author and self.book.identity
+        ):
             raise ValueError("Укажите название, автора и ISBN или издательство и год")
         return self
 
@@ -126,6 +129,7 @@ class ModerationEntry(BaseModel):
     state: Literal["pending", "approved", "rejected"]
     book: BookMetadata
     description: str
+    edition_id: str | None = None
     attribution: DescriptionAttribution | None = None
 
 
