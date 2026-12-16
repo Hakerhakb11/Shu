@@ -24,9 +24,6 @@ export function SellerPage() {
   const [imageUrl, setImageUrl] = useState('');
   const [chars, setChars] = useState<CharDraft[]>([{ name: 'Переплёт', value: 'Твёрдый' }]);
 
-  const [newCatName, setNewCatName] = useState('');
-  const [newCatSlug, setNewCatSlug] = useState('');
-
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -136,28 +133,17 @@ export function SellerPage() {
     }
   };
 
-  const handleCreateCategory = async (e: FormEvent) => {
-    e.preventDefault();
-    setError(null);
-    try {
-      const created = await catalogApi.createCategory({
-        name: newCatName.trim(),
-        slug: newCatSlug.trim().toLowerCase(),
-      });
-      setCategories((prev) => [...prev, created]);
-      setCategoryId(String(created.id));
-      setNewCatName('');
-      setNewCatSlug('');
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Не удалось создать категорию');
-    }
-  };
-
   return (
     <section className="stack-lg">
       <h1>Кабинет продавца</h1>
       {error && <div className="alert alert-error">{error}</div>}
       {success && <div className="alert alert-success">{success}</div>}
+      {categories.length === 0 && (
+        <div className="alert alert-warning">
+          В каталоге пока нет категорий. Добавлять книги можно будет после того, как модератор
+          создаст хотя бы одну категорию.
+        </div>
+      )}
 
       <div className="two-col">
         <div className="card">
@@ -176,6 +162,7 @@ export function SellerPage() {
               <select
                 required
                 value={categoryId}
+                disabled={categories.length === 0}
                 onChange={(e) => setCategoryId(e.target.value)}
               >
                 <option value="" disabled>
@@ -275,8 +262,16 @@ export function SellerPage() {
             </div>
 
             <div className="form-actions">
-              <button type="submit" className="btn btn-primary" disabled={submitting}>
-                {submitting ? 'Сохранение...' : editingId ? 'Сохранить изменения' : 'Отправить на модерацию'}
+              <button
+                type="submit"
+                className="btn btn-primary"
+                disabled={submitting || categories.length === 0}
+              >
+                {submitting
+                  ? 'Сохранение...'
+                  : editingId
+                    ? 'Сохранить изменения'
+                    : 'Отправить на модерацию'}
               </button>
               {editingId && (
                 <button type="button" className="btn btn-secondary" onClick={resetForm}>
@@ -288,35 +283,6 @@ export function SellerPage() {
         </div>
 
         <div className="stack">
-          <div className="card">
-            <h3>Создать категорию</h3>
-            <form onSubmit={handleCreateCategory} className="form">
-              <label>
-                Название
-                <input
-                  required
-                  minLength={2}
-                  value={newCatName}
-                  onChange={(e) => setNewCatName(e.target.value)}
-                  placeholder="Научная фантастика"
-                />
-              </label>
-              <label>
-                Slug (латиница)
-                <input
-                  required
-                  minLength={2}
-                  value={newCatSlug}
-                  onChange={(e) => setNewCatSlug(e.target.value)}
-                  placeholder="sci-fi"
-                />
-              </label>
-              <button type="submit" className="btn btn-secondary">
-                Создать категорию
-              </button>
-            </form>
-          </div>
-
           {recentCreated.length > 0 && (
             <div className="card">
               <h3>Отправлено на модерацию в этой сессии</h3>
