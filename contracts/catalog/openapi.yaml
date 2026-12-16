@@ -75,6 +75,52 @@ paths:
           description: Полнотекстовый поиск по названию/автору
           title: Search
         description: Полнотекстовый поиск по названию/автору
+      - name: condition
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            maxLength: 255
+          - type: 'null'
+          description: Физическое состояние экземпляра
+          title: Condition
+        description: Физическое состояние экземпляра
+      - name: publisher
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            maxLength: 255
+          - type: 'null'
+          description: Подстрока названия издательства
+          title: Publisher
+        description: Подстрока названия издательства
+      - name: year_from
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: integer
+            maximum: 9999
+            minimum: 1
+          - type: 'null'
+          description: Год издания от (включительно)
+          title: Year From
+        description: Год издания от (включительно)
+      - name: year_to
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: integer
+            maximum: 9999
+            minimum: 1
+          - type: 'null'
+          description: Год издания до (включительно)
+          title: Year To
+        description: Год издания до (включительно)
       responses:
         '200':
           description: Successful Response
@@ -1272,6 +1318,21 @@ components:
         stock:
           type: integer
           title: Stock
+        condition:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Condition
+        publisher:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Publisher
+        year:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Year
       type: object
       required:
       - id
@@ -1321,6 +1382,21 @@ components:
         stock:
           type: integer
           title: Stock
+        condition:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Condition
+        publisher:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Publisher
+        year:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Year
         characteristics:
           items:
             $ref: '#/components/schemas/CharacteristicResponse'

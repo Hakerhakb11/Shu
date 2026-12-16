@@ -102,6 +102,9 @@ class ItemListItemResponse(BaseModel):
     status: str
     image_url: str | None = None
     stock: int
+    condition: str | None = None
+    publisher: str | None = None
+    year: int | None = None
 
 
 class ItemResponse(BaseModel):
@@ -120,6 +123,9 @@ class ItemResponse(BaseModel):
     status: str
     image_url: str | None = None
     stock: int
+    condition: str | None = None
+    publisher: str | None = None
+    year: int | None = None
     characteristics: list[CharacteristicResponse] = Field(default_factory=list)
     category: CategoryResponse | None = None
     created_at: datetime | None = None

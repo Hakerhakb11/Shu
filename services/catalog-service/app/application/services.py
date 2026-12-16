@@ -54,6 +54,10 @@ class CatalogService:
         min_price: float | None = None,
         max_price: float | None = None,
         search: str | None = None,
+        condition: str | None = None,
+        publisher: str | None = None,
+        year_from: int | None = None,
+        year_to: int | None = None,
     ) -> tuple[list[Item], int]:
         """Public listing: returns only APPROVED items with pagination, filters, and search."""
         return await self.item_repo.list_items(
@@ -64,6 +68,10 @@ class CatalogService:
             max_price=max_price,
             search=search,
             status=ItemStatus.APPROVED,
+            condition=condition,
+            publisher=publisher,
+            year_from=year_from,
+            year_to=year_to,
         )
 
     async def create_item(

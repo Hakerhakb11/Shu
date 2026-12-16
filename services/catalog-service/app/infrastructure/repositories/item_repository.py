@@ -1,16 +1,53 @@
 """Item repository implementation using SQLAlchemy."""
 
-from sqlalchemy import func, or_, select
+import re
+
+from sqlalchemy import Integer, case, cast, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.application.interfaces import ItemRepositoryInterface
-from app.domain.models import Category, Item, ItemCharacteristic, ItemStatus
+from app.domain.models import (
+    CHARACTERISTIC_WHITESPACE,
+    CONDITION_KEYS,
+    EDITION_YEAR_PATTERN,
+    PUBLISHER_KEYS,
+    YEAR_KEYS,
+    Category,
+    Item,
+    ItemCharacteristic,
+    ItemStatus,
+)
 from app.infrastructure.db.models import (
     ItemCharacteristicModel,
     ItemModel,
     ItemStockModel,
 )
+
+
+def _latest_characteristic(names: tuple[str, ...], *, sqlite: bool):
+    trim = func.trim if sqlite else func.btrim
+    value = trim(ItemCharacteristicModel.value, CHARACTERISTIC_WHITESPACE)
+    return (
+        select(value)
+        .where(
+            ItemCharacteristicModel.item_id == ItemModel.id,
+            trim(ItemCharacteristicModel.name, CHARACTERISTIC_WHITESPACE).in_(names),
+            value != "",
+        )
+        .order_by(ItemCharacteristicModel.id.desc())
+        .limit(1)
+        .scalar_subquery()
+    )
+
+
+def _matches_text(column, value: str, *, substring: bool, sqlite: bool):
+    if sqlite:
+        pattern = re.escape(value)
+        return column.regexp_match(f"(?i){pattern}" if substring else rf"(?i)\A{pattern}\Z")
+
+    escaped = value.replace("!", "!!").replace("%", "!%").replace("_", "!_")
+    return column.ilike(f"%{escaped}%" if substring else escaped, escape="!")
 
 
 class ItemRepository(ItemRepositoryInterface):
@@ -28,7 +65,7 @@ class ItemRepository(ItemRepositoryInterface):
                 value=c.value,
                 item_id=c.item_id,
             )
-            for c in (model.characteristics or [])
+            for c in sorted(model.characteristics, key=lambda entry: entry.id)
         ]
         category = None
         if model.category:
@@ -98,6 +135,10 @@ class ItemRepository(ItemRepositoryInterface):
         max_price: float | None = None,
         search: str | None = None,
         status: ItemStatus | None = None,
+        condition: str | None = None,
+        publisher: str | None = None,
+        year_from: int | None = None,
+        year_to: int | None = None,
     ) -> tuple[list[Item], int]:
         stmt = select(ItemModel).options(
             selectinload(ItemModel.characteristics),
@@ -117,10 +158,44 @@ class ItemRepository(ItemRepositoryInterface):
         if status is not None:
             stmt = stmt.where(ItemModel.status == status.value)
 
+        dialect_name = self.session.bind.dialect.name if self.session.bind else ""
+        sqlite = dialect_name == "sqlite"
+        condition_value = condition.strip(CHARACTERISTIC_WHITESPACE) if condition else ""
+        publisher_value = publisher.strip(CHARACTERISTIC_WHITESPACE) if publisher else ""
+        if condition_value:
+            stmt = stmt.where(
+                _matches_text(
+                    _latest_characteristic(CONDITION_KEYS, sqlite=sqlite),
+                    condition_value,
+                    substring=False,
+                    sqlite=sqlite,
+                )
+            )
+
+        if publisher_value:
+            stmt = stmt.where(
+                _matches_text(
+                    _latest_characteristic(PUBLISHER_KEYS, sqlite=sqlite),
+                    publisher_value,
+                    substring=True,
+                    sqlite=sqlite,
+                )
+            )
+
+        if year_from is not None or year_to is not None:
+            value = _latest_characteristic(YEAR_KEYS, sqlite=sqlite)
+            valid_year = value.regexp_match(f"^{EDITION_YEAR_PATTERN}$") & ~value.regexp_match(
+                "[^0-9]"
+            )
+            year = case((valid_year, cast(value, Integer)))
+            if year_from is not None:
+                stmt = stmt.where(year >= year_from)
+            if year_to is not None:
+                stmt = stmt.where(year <= year_to)
+
         if search and search.strip():
             clean_search = search.strip()
             # Check dialect
-            dialect_name = self.session.bind.dialect.name if self.session.bind else ""
             if dialect_name == "postgresql":
                 # Full-Text Search via tsvector (russian) + ILIKE fallback
                 ts_vector = func.to_tsvector(

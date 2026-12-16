@@ -4,6 +4,7 @@ import math
 from typing import Any
 
 from fastapi import APIRouter, Depends, Query, status
+from fastapi.exceptions import RequestValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.application.book_types import BookError
@@ -15,7 +16,7 @@ from app.core.dependencies import (
     require_seller_or_moderator,
     require_seller_role,
 )
-from app.domain.models import Item, ItemCharacteristic, ItemStatus
+from app.domain.models import CONDITION_KEYS, PUBLISHER_KEYS, Item, ItemCharacteristic, ItemStatus
 from app.infrastructure.repositories.book_repository import BookRepository
 from app.presentation.schemas import (
     BatchItemResponse,
@@ -70,6 +71,9 @@ def _to_item_response(item: Item) -> ItemResponse:
         status=item.status.value,
         image_url=item.image_url,
         stock=item.stock,
+        condition=item.characteristic_value(CONDITION_KEYS),
+        publisher=item.characteristic_value(PUBLISHER_KEYS),
+        year=item.edition_year,
         characteristics=[
             CharacteristicResponse(id=c.id, name=c.name, value=c.value)
             for c in item.characteristics
@@ -100,6 +104,9 @@ def _to_list_item_response(item: Item) -> ItemListItemResponse:
         status=item.status.value,
         image_url=item.image_url,
         stock=item.stock,
+        condition=item.characteristic_value(CONDITION_KEYS),
+        publisher=item.characteristic_value(PUBLISHER_KEYS),
+        year=item.edition_year,
     )
 
 
@@ -121,8 +128,28 @@ async def list_items(
     min_price: float | None = Query(None, ge=0, description="Минимальная цена"),
     max_price: float | None = Query(None, ge=0, description="Максимальная цена"),
     search: str | None = Query(None, description="Полнотекстовый поиск по названию/автору"),
+    condition: str | None = Query(
+        None, max_length=255, description="Физическое состояние экземпляра"
+    ),
+    publisher: str | None = Query(
+        None, max_length=255, description="Подстрока названия издательства"
+    ),
+    year_from: int | None = Query(None, ge=1, le=9999, description="Год издания от (включительно)"),
+    year_to: int | None = Query(None, ge=1, le=9999, description="Год издания до (включительно)"),
     service: CatalogService = Depends(get_catalog_service),
 ) -> PaginatedItemListResponse:
+    if year_from is not None and year_to is not None and year_from > year_to:
+        raise RequestValidationError(
+            [
+                {
+                    "type": "value_error",
+                    "loc": ("query", "year_to"),
+                    "msg": "Верхняя граница года должна быть не меньше нижней",
+                    "input": year_to,
+                }
+            ]
+        )
+
     items, total = await service.list_public_items(
         page=page,
         size=size,
@@ -130,6 +157,10 @@ async def list_items(
         min_price=min_price,
         max_price=max_price,
         search=search,
+        condition=condition,
+        publisher=publisher,
+        year_from=year_from,
+        year_to=year_to,
     )
     pages = math.ceil(total / size) if total > 0 else 1
     return PaginatedItemListResponse(

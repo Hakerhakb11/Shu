@@ -1,5 +1,8 @@
 """Unit tests for CatalogService use cases and caching logic."""
 
+import json
+from unittest.mock import AsyncMock
+
 import pytest
 
 from app.application.services import CatalogService
@@ -8,8 +11,14 @@ from app.domain.exceptions import (
     ItemNotFoundError,
     PermissionDeniedError,
 )
-from app.domain.models import ItemCharacteristic, ItemStatus, UserRole
-from app.infrastructure.cache.redis_client import InMemoryCacheService
+from app.domain.models import (
+    CONDITION_KEYS,
+    PUBLISHER_KEYS,
+    ItemCharacteristic,
+    ItemStatus,
+    UserRole,
+)
+from app.infrastructure.cache.redis_client import InMemoryCacheService, RedisCacheService
 from app.infrastructure.repositories.category_repository import CategoryRepository
 from app.infrastructure.repositories.item_repository import ItemRepository
 
@@ -146,3 +155,31 @@ async def test_catalog_service_permissions_and_validation(test_session) -> None:
             new_status=ItemStatus.REJECTED,
             user_role="SELLER",
         )
+
+
+@pytest.mark.asyncio
+async def test_legacy_redis_payload_retains_marketplace_edition_metadata() -> None:
+    redis = AsyncMock()
+    redis.get.return_value = json.dumps(
+        {
+            "id": 7,
+            "title": "Книга",
+            "author": "Автор",
+            "description": "Описание",
+            "price": 100,
+            "category_id": 1,
+            "seller_id": "seller_1",
+            "status": "APPROVED",
+            "characteristics": [
+                {"id": 3, "name": "Издательство", "value": "Эксмо"},
+                {"id": 4, "name": "Состояние", "value": "Хорошее"},
+                {"id": 5, "name": "Год издания", "value": "2021"},
+            ],
+        }
+    )
+    item = await RedisCacheService(redis).get_item(7)
+
+    assert item is not None
+    assert item.characteristic_value(CONDITION_KEYS) == "Хорошее"
+    assert item.characteristic_value(PUBLISHER_KEYS) == "Эксмо"
+    assert item.edition_year == 2021
