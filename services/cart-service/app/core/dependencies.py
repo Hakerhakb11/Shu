@@ -1,5 +1,7 @@
 """Провайдеры Dependency Injection для FastAPI."""
 
+from typing import Annotated
+
 import httpx
 from fastapi import Depends, Request, Security
 from fastapi.security import APIKeyHeader
@@ -21,7 +23,7 @@ user_id_header_scheme = APIKeyHeader(
 
 
 def get_current_user_id(
-    x_user_id: str | None = Security(user_id_header_scheme),
+    x_user_id: Annotated[str | None, Security(user_id_header_scheme)] = None,
 ) -> str:
     """Извлечь и проверить заголовок X-User-Id от API Gateway."""
     if x_user_id is None or not x_user_id.strip():
@@ -40,8 +42,8 @@ def get_http_client(request: Request) -> httpx.AsyncClient:
 
 
 def get_cart_repository(
-    redis_client: Redis = Depends(get_redis_client),
-    settings: Settings = Depends(get_settings),
+    redis_client: Annotated[Redis, Depends(get_redis_client)],
+    settings: Annotated[Settings, Depends(get_settings)],
 ) -> CartRepositoryInterface:
     """Создать репозиторий корзины на базе Redis."""
     return RedisCartRepository(
@@ -51,16 +53,16 @@ def get_cart_repository(
 
 
 def get_catalog_client(
-    http_client: httpx.AsyncClient = Depends(get_http_client),
+    http_client: Annotated[httpx.AsyncClient, Depends(get_http_client)],
 ) -> CatalogClientInterface:
     """Создать HTTP-клиент для Catalog Service."""
     return HttpCatalogClient(http_client=http_client)
 
 
 def get_cart_service(
-    cart_repository: CartRepositoryInterface = Depends(get_cart_repository),
-    catalog_client: CatalogClientInterface = Depends(get_catalog_client),
-    settings: Settings = Depends(get_settings),
+    cart_repository: Annotated[CartRepositoryInterface, Depends(get_cart_repository)],
+    catalog_client: Annotated[CatalogClientInterface, Depends(get_catalog_client)],
+    settings: Annotated[Settings, Depends(get_settings)],
 ) -> CartService:
     """Собрать экземпляр CartService со всеми зависимостями."""
     return CartService(

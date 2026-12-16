@@ -6,6 +6,62 @@ from redis.exceptions import RedisError
 from app.application.interfaces import CartRepositoryInterface
 from app.domain.exceptions import CartStorageUnavailableError
 
+_INCREMENT_ITEM_LUA = """
+local key = KEYS[1]
+local field = ARGV[1]
+local delta = tonumber(ARGV[2])
+local max_qty = tonumber(ARGV[3])
+local ttl = tonumber(ARGV[4])
+
+local current = tonumber(redis.call('HGET', key, field))
+if not current or current < 0 then
+    current = 0
+end
+
+local new_qty = current + delta
+if max_qty > 0 and new_qty > max_qty then
+    return {0, current}
+end
+
+redis.call('HSET', key, field, tostring(new_qty))
+redis.call('EXPIRE', key, ttl)
+return {1, new_qty}
+"""
+
+_DECREMENT_OR_REMOVE_ITEM_LUA = """
+local key = KEYS[1]
+local field = ARGV[1]
+local delta = tonumber(ARGV[2])
+local ttl = tonumber(ARGV[3])
+
+local raw = redis.call('HGET', key, field)
+if not raw then
+    return {0, 0}
+end
+
+local current = tonumber(raw)
+if not current or current <= 0 then
+    redis.call('HDEL', key, field)
+    if redis.call('HLEN', key) > 0 then
+        redis.call('EXPIRE', key, ttl)
+    end
+    return {0, 0}
+end
+
+if delta <= 0 or current - delta <= 0 then
+    redis.call('HDEL', key, field)
+    if redis.call('HLEN', key) > 0 then
+        redis.call('EXPIRE', key, ttl)
+    end
+    return {1, 0}
+end
+
+local new_qty = current - delta
+redis.call('HSET', key, field, tostring(new_qty))
+redis.call('EXPIRE', key, ttl)
+return {1, new_qty}
+"""
+
 
 class RedisCartRepository(CartRepositoryInterface):
     """Хранение корзин пользователей в Redis под ключом cart:{user_id}."""
@@ -54,15 +110,47 @@ class RedisCartRepository(CartRepositoryInterface):
             return None
         return quantity if quantity > 0 else None
 
-    async def increment_item(self, user_id: str, item_id: int, delta: int) -> int:
-        """Атомарно увеличить количество товара через HINCRBY и обновить TTL."""
+    async def increment_item(
+        self,
+        user_id: str,
+        item_id: int,
+        delta: int,
+        max_quantity: int | None = None,
+    ) -> tuple[bool, int]:
+        """Атомарно увеличить количество товара через Lua с проверкой лимита и обновить TTL."""
         key = self._cart_key(user_id)
         try:
-            async with self._redis.pipeline(transaction=True) as pipe:
-                pipe.hincrby(key, str(item_id), delta)
-                pipe.expire(key, self._cart_ttl_seconds)
-                results = await pipe.execute()
-            return int(results[0])
+            result = await self._redis.eval(
+                _INCREMENT_ITEM_LUA,
+                1,
+                key,
+                str(item_id),
+                str(delta),
+                str(max_quantity or 0),
+                str(self._cart_ttl_seconds),
+            )
+            return bool(int(result[0])), int(result[1])
+        except RedisError as exc:
+            raise CartStorageUnavailableError("Не удалось обновить корзину в Redis") from exc
+
+    async def decrement_or_remove_item(
+        self,
+        user_id: str,
+        item_id: int,
+        quantity: int | None = None,
+    ) -> tuple[bool, int]:
+        """Атомарно уменьшить количество или удалить позицию через Lua и обновить TTL."""
+        key = self._cart_key(user_id)
+        try:
+            result = await self._redis.eval(
+                _DECREMENT_OR_REMOVE_ITEM_LUA,
+                1,
+                key,
+                str(item_id),
+                str(quantity or 0),
+                str(self._cart_ttl_seconds),
+            )
+            return bool(int(result[0])), int(result[1])
         except RedisError as exc:
             raise CartStorageUnavailableError("Не удалось обновить корзину в Redis") from exc
 
@@ -79,15 +167,9 @@ class RedisCartRepository(CartRepositoryInterface):
             raise CartStorageUnavailableError("Не удалось обновить корзину в Redis") from exc
 
     async def remove_item(self, user_id: str, item_id: int) -> bool:
-        """Удалить поле item_id из Redis Hash."""
-        try:
-            removed_count: int = await self._redis.hdel(
-                self._cart_key(user_id),
-                str(item_id),
-            )
-            return removed_count > 0
-        except RedisError as exc:
-            raise CartStorageUnavailableError("Не удалось удалить товар из Redis") from exc
+        """Атомарно удалить поле item_id из Redis Hash и обновить TTL оставшейся корзины."""
+        existed, _ = await self.decrement_or_remove_item(user_id, item_id, None)
+        return existed
 
     async def clear_cart(self, user_id: str) -> None:
         """Удалить ключ корзины пользователя."""

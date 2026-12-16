@@ -4,10 +4,13 @@ from app.application.interfaces import CartRepositoryInterface, CatalogClientInt
 from app.domain.exceptions import (
     CartLimitExceededError,
     CartStorageUnavailableError,
+    InsufficientStockError,
     InvalidCartOperationError,
+    ItemNotFoundInCatalogError,
     ItemNotInCartError,
+    ItemUnavailableError,
 )
-from app.domain.models import Cart, CartItemQuantity
+from app.domain.models import APPROVED_STATUS, Cart, CartItemQuantity
 
 
 class CartService:
@@ -29,9 +32,7 @@ class CartService:
         if not raw_items:
             return Cart(user_id=user_id, items=[])
 
-        catalog_snapshots = await self._catalog_client.get_items_batch(
-            list(raw_items.keys())
-        )
+        catalog_snapshots = await self._catalog_client.get_items_batch(list(raw_items.keys()))
         return Cart.build(
             user_id=user_id,
             raw_items=raw_items,
@@ -44,23 +45,38 @@ class CartService:
         item_id: int,
         quantity: int = 1,
     ) -> CartItemQuantity:
-        """Добавить товар в корзину или увеличить его количество."""
+        """Добавить товар в корзину или увеличить его количество с проверкой каталога и остатка."""
         self._validate_positive_id(item_id)
         self._validate_positive_quantity(quantity)
 
-        current_quantity = await self._cart_repository.get_item_quantity(user_id, item_id)
-        projected_quantity = (current_quantity or 0) + quantity
-        if projected_quantity > self._max_item_quantity:
-            raise CartLimitExceededError(
-                f"Нельзя добавить больше {self._max_item_quantity} шт. одного товара в корзину"
-            )
+        snapshots = await self._catalog_client.get_items_batch([item_id])
+        snapshot = snapshots.get(item_id)
+        if snapshot is None:
+            raise ItemNotFoundInCatalogError(item_id)
+        if snapshot.status != APPROVED_STATUS:
+            raise ItemUnavailableError(item_id)
+        if snapshot.stock <= 0 or not snapshot.available:
+            raise InsufficientStockError(item_id=item_id, available_stock=0, out_of_stock=True)
 
-        updated_quantity = await self._cart_repository.increment_item(
+        effective_max = min(self._max_item_quantity, snapshot.stock)
+        applied, result_quantity = await self._cart_repository.increment_item(
             user_id=user_id,
             item_id=item_id,
             delta=quantity,
+            max_quantity=effective_max,
         )
-        return CartItemQuantity(item_id=item_id, quantity=updated_quantity)
+        if not applied:
+            projected_quantity = result_quantity + quantity
+            if (
+                projected_quantity > self._max_item_quantity
+                and snapshot.stock >= self._max_item_quantity
+            ):
+                raise CartLimitExceededError(
+                    f"Нельзя добавить больше {self._max_item_quantity} шт. одного товара в корзину"
+                )
+            raise InsufficientStockError(item_id=item_id, available_stock=snapshot.stock)
+
+        return CartItemQuantity(item_id=item_id, quantity=result_quantity)
 
     async def remove_item(
         self,
@@ -68,26 +84,20 @@ class CartService:
         item_id: int,
         quantity: int | None = None,
     ) -> CartItemQuantity:
-        """Уменьшить количество товара или удалить позицию целиком."""
+        """Атомарно уменьшить количество товара или удалить позицию целиком."""
         self._validate_positive_id(item_id)
         if quantity is not None:
             self._validate_positive_quantity(quantity)
 
-        current_quantity = await self._cart_repository.get_item_quantity(user_id, item_id)
-        if current_quantity is None:
-            raise ItemNotInCartError(item_id)
-
-        if quantity is None or current_quantity - quantity <= 0:
-            await self._cart_repository.remove_item(user_id, item_id)
-            return CartItemQuantity(item_id=item_id, quantity=0)
-
-        new_quantity = current_quantity - quantity
-        saved_quantity = await self._cart_repository.set_item_quantity(
+        existed, remaining_quantity = await self._cart_repository.decrement_or_remove_item(
             user_id=user_id,
             item_id=item_id,
-            quantity=new_quantity,
+            quantity=quantity,
         )
-        return CartItemQuantity(item_id=item_id, quantity=saved_quantity)
+        if not existed:
+            raise ItemNotInCartError(item_id)
+
+        return CartItemQuantity(item_id=item_id, quantity=remaining_quantity)
 
     async def clear_cart(self, user_id: str) -> None:
         """Полностью очистить корзину пользователя."""
