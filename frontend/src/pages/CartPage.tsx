@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { AlertTriangle, ArrowRight, Minus, Plus, ShoppingBag, Trash2 } from 'lucide-react';
 import { ApiError, cartApi } from '../api/client';
 import type { CartResponse } from '../types';
 
@@ -101,15 +102,23 @@ export function CartPage({ onCartChanged, onGoToCatalog }: CartPageProps) {
   };
 
   return (
-    <section>
+    <section className="space-y-5">
       <div className="page-header">
-        <h1>Корзина</h1>
+        <div className="flex items-center gap-3">
+          <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-brand-soft text-brand">
+            <ShoppingBag className="h-5 w-5" />
+          </span>
+          <h1>Корзина</h1>
+        </div>
+
         {cart && cart.items.length > 0 && (
           <button
-            className="btn btn-danger"
+            type="button"
+            className="btn btn-danger-outline btn-sm"
             disabled={clearing || busyItemId !== null}
             onClick={() => handleClearCart('Корзина очищена.')}
           >
+            <Trash2 className="h-4 w-4" />
             {clearing ? 'Очистка...' : 'Очистить корзину'}
           </button>
         )}
@@ -117,27 +126,39 @@ export function CartPage({ onCartChanged, onGoToCatalog }: CartPageProps) {
 
       {error && <div className="alert alert-error">{error}</div>}
       {success && <div className="alert alert-success">{success}</div>}
-      {loading && <p className="muted">Загрузка корзины...</p>}
+      {loading && <p className="text-sm text-muted">Загрузка корзины...</p>}
 
       {!loading && cart && cart.items.length === 0 && (
-        <div className="card empty-state">
-          <p>Ваша корзина пуста.</p>
-          <button className="btn btn-primary" onClick={onGoToCatalog}>
+        <div className="card flex flex-col items-center justify-center gap-4 py-12 text-center">
+          <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-field text-muted">
+            <ShoppingBag className="h-7 w-7" />
+          </span>
+          <div>
+            <p className="m-0 text-base font-semibold text-ink">Ваша корзина пуста</p>
+            <p className="mt-1 text-sm text-muted">
+              Откройте каталог, чтобы выбрать интересные издания.
+            </p>
+          </div>
+          <button type="button" className="btn btn-primary" onClick={onGoToCatalog}>
             Перейти в каталог
+            <ArrowRight className="h-4 w-4" />
           </button>
         </div>
       )}
 
       {!loading && cart && cart.items.length > 0 && (
-        <>
+        <div className="space-y-4">
           {cart.has_unavailable_items && (
-            <div className="alert alert-warning">
-              В корзине есть недоступные позиции — они не входят в итоговую сумму. Удалите их или
-              уменьшите количество.
+            <div className="alert alert-warning flex items-center gap-2.5">
+              <AlertTriangle className="h-5 w-5 shrink-0" />
+              <span>
+                В корзине есть недоступные позиции — они не входят в итоговую сумму. Удалите их
+                или уменьшите количество.
+              </span>
             </div>
           )}
 
-          <div className="cart-list">
+          <div className="space-y-3">
             {cart.items.map((item) => {
               const busy = busyItemId === item.item_id;
               const reachedStockLimit = item.stock !== null && item.quantity >= item.stock;
@@ -145,47 +166,65 @@ export function CartPage({ onCartChanged, onGoToCatalog }: CartPageProps) {
               return (
                 <div
                   key={item.item_id}
-                  className={`card cart-row ${!item.available ? 'cart-row-unavailable' : ''}`}
+                  className={`card grid grid-cols-1 items-center gap-4 p-4 sm:grid-cols-[76px_1fr_auto] sm:p-5 ${
+                    !item.available ? 'border-red-200 bg-red-50/40 opacity-85' : ''
+                  }`}
                 >
-                  <div className="cart-thumb">
+                  <div className="h-24 w-20 overflow-hidden rounded-xl bg-field">
                     {item.image_url ? (
-                      <img src={item.image_url} alt={item.title ?? `Товар #${item.item_id}`} />
+                      <img
+                        src={item.image_url}
+                        alt={item.title ?? `Товар #${item.item_id}`}
+                        className="h-full w-full object-cover"
+                      />
                     ) : (
-                      <div className="cover-placeholder sm">#{item.item_id}</div>
+                      <div className="cover-placeholder">#{item.item_id}</div>
                     )}
                   </div>
 
-                  <div className="cart-info">
-                    <h3>{item.title ?? `Книга #${item.item_id}`}</h3>
-                    {item.author && <p className="book-author">{item.author}</p>}
+                  <div className="min-w-0 space-y-1">
+                    <h3 className="m-0 text-base font-bold text-ink">
+                      {item.title ?? `Книга #${item.item_id}`}
+                    </h3>
+                    {item.author && <p className="m-0 text-sm text-muted">{item.author}</p>}
                     {item.price !== null && (
-                      <p className="muted">
+                      <p className="m-0 text-xs text-muted">
                         Цена: {item.price.toFixed(2)} ₽
                         {item.stock !== null ? ` · В наличии: ${item.stock} шт.` : ''}
                       </p>
                     )}
                     {!item.available && (
-                      <p className="unavailable-badge">
+                      <p className="m-0 pt-1 text-xs font-semibold text-danger">
                         {item.message || 'Товар недоступен'}
                         {item.unavailable_reason ? ` (${item.unavailable_reason})` : ''}
                       </p>
                     )}
                   </div>
 
-                  <div className="cart-controls">
-                    <div className="qty-group">
+                  <div className="flex flex-wrap items-center justify-between gap-4 sm:justify-end">
+                    <div className="inline-flex items-center gap-1 rounded-xl bg-field p-1">
                       <button
-                        className="btn btn-secondary"
+                        type="button"
+                        aria-label="Уменьшить количество"
+                        className="flex h-9 w-9 items-center justify-center rounded-lg border-0 bg-surface text-ink shadow-2xs transition-colors hover:bg-white disabled:opacity-45 cursor-pointer"
                         disabled={busy || clearing}
                         onClick={() => handleDecrement(item.item_id)}
                       >
-                        −
+                        <Minus className="h-4 w-4" />
                       </button>
-                      <span className="qty-value">{item.quantity}</span>
+                      <span className="min-w-8 text-center text-sm font-bold text-ink">
+                        {item.quantity}
+                      </span>
                       <button
-                        className="btn btn-secondary"
+                        type="button"
+                        aria-label="Увеличить количество"
+                        className="flex h-9 w-9 items-center justify-center rounded-lg border-0 bg-surface text-ink shadow-2xs transition-colors hover:bg-white disabled:opacity-45 cursor-pointer"
                         disabled={
-                          busy || clearing || !item.available || reachedStockLimit || reachedMaxLimit
+                          busy ||
+                          clearing ||
+                          !item.available ||
+                          reachedStockLimit ||
+                          reachedMaxLimit
                         }
                         title={
                           reachedStockLimit
@@ -196,17 +235,21 @@ export function CartPage({ onCartChanged, onGoToCatalog }: CartPageProps) {
                         }
                         onClick={() => handleIncrement(item.item_id)}
                       >
-                        +
+                        <Plus className="h-4 w-4" />
                       </button>
                     </div>
 
-                    <div className="cart-line-total">{item.line_total.toFixed(2)} ₽</div>
+                    <div className="min-w-24 text-right text-base font-bold text-ink">
+                      {item.line_total.toFixed(2)} ₽
+                    </div>
 
                     <button
-                      className="btn btn-danger-outline"
+                      type="button"
+                      className="btn btn-danger-outline btn-sm"
                       disabled={busy || clearing}
                       onClick={() => handleRemove(item.item_id)}
                     >
+                      <Trash2 className="h-4 w-4" />
                       Удалить
                     </button>
                   </div>
@@ -215,21 +258,27 @@ export function CartPage({ onCartChanged, onGoToCatalog }: CartPageProps) {
             })}
           </div>
 
-          <div className="card cart-summary">
+          <div className="card flex flex-wrap items-center justify-between gap-4 p-6">
             <div>
-              <span className="muted">Итого к оплате (только доступные товары):</span>
-              <div className="book-price-lg">{cart.total_price.toFixed(2)} ₽</div>
+              <span className="block text-sm text-muted">
+                Итого к оплате (только доступные товары)
+              </span>
+              <div className="mt-0.5 text-2xl font-extrabold text-brand">
+                {cart.total_price.toFixed(2)} ₽
+              </div>
             </div>
             <button
-              className="btn btn-primary"
+              type="button"
+              className="btn btn-primary min-h-12 px-6"
               disabled={clearing || busyItemId !== null || cart.total_price <= 0}
               onClick={() => handleClearCart('Заказ оформлен (MVP), корзина очищена.')}
               title="Оформление заказа в MVP завершается очисткой корзины"
             >
               {clearing ? 'Оформление...' : 'Оформить заказ (MVP)'}
+              <ArrowRight className="h-4 w-4" />
             </button>
           </div>
-        </>
+        </div>
       )}
     </section>
   );

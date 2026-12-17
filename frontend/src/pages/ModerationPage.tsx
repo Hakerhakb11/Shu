@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { Ban, Check, Plus, ShieldCheck, Trash2, XCircle } from 'lucide-react';
 import { ApiError, catalogApi } from '../api/client';
 import type { Category, ModerationTargetStatus, PaginatedBooks } from '../types';
 
@@ -90,47 +91,59 @@ export function ModerationPage() {
   return (
     <section className="stack-lg">
       <div className="page-header">
-        <h1>Панель модератора</h1>
-        {data && <span className="muted">Ожидают проверки: {data.total}</span>}
+        <div className="flex items-center gap-3">
+          <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-brand-soft text-brand">
+            <ShieldCheck className="h-5 w-5" />
+          </span>
+          <h1>Панель модератора</h1>
+        </div>
+        {data && <span className="badge">Ожидают проверки: {data.total}</span>}
       </div>
 
       {error && <div className="alert alert-error">{error}</div>}
       {catSuccess && <div className="alert alert-success">{catSuccess}</div>}
 
-      <div className="card">
-        <h2>Категории каталога</h2>
-        <form onSubmit={handleCreateCategory} className="form">
-          <div className="form-row">
-            <label>
-              Название
+      <div className="card space-y-5 p-6">
+        <h2 className="m-0 text-lg font-bold text-ink">Категории каталога</h2>
+        <form onSubmit={handleCreateCategory} className="space-y-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div className="space-y-1.5">
+              <label htmlFor="mod-cat-name" className="block text-sm font-semibold text-ink">
+                Название
+              </label>
               <input
+                id="mod-cat-name"
                 required
                 minLength={2}
                 value={catName}
                 onChange={(e) => setCatName(e.target.value)}
                 placeholder="Научная фантастика"
               />
-            </label>
-            <label>
-              Slug (латиница)
+            </div>
+            <div className="space-y-1.5">
+              <label htmlFor="mod-cat-slug" className="block text-sm font-semibold text-ink">
+                Slug (латиница)
+              </label>
               <input
+                id="mod-cat-slug"
                 required
                 minLength={2}
                 value={catSlug}
                 onChange={(e) => setCatSlug(e.target.value)}
                 placeholder="sci-fi"
               />
-            </label>
+            </div>
           </div>
           <div>
             <button type="submit" className="btn btn-primary" disabled={catSubmitting}>
+              <Plus className="h-4 w-4" />
               {catSubmitting ? 'Создание...' : 'Создать категорию'}
             </button>
           </div>
         </form>
 
         {categories.length > 0 && (
-          <div className="inline-gap" style={{ marginTop: 14 }}>
+          <div className="flex flex-wrap gap-2 border-t border-line pt-4">
             {categories.map((cat) => (
               <span key={cat.id} className="badge">
                 {cat.name} ({cat.slug})
@@ -140,13 +153,15 @@ export function ModerationPage() {
         )}
       </div>
 
-      <div>
-        <h2>Очередь модерации (PENDING)</h2>
-        {loading && <p className="muted">Загрузка...</p>}
+      <div className="space-y-4">
+        <h2 className="m-0 text-lg font-bold text-ink">Очередь модерации (PENDING)</h2>
+        {loading && <p className="text-sm text-muted">Загрузка...</p>}
 
         {!loading && data && data.items.length === 0 && (
           <div className="card empty-state">
-            <p>Все товары проверены — очередь модерации пуста.</p>
+            <p className="m-0 text-sm text-muted">
+              Все товары проверены — очередь модерации пуста.
+            </p>
           </div>
         )}
 
@@ -155,45 +170,56 @@ export function ModerationPage() {
             {data.items.map((book) => {
               const busy = busyId === book.id;
               return (
-                <div key={book.id} className="card moderation-row">
-                  <div>
-                    <h3>
+                <div
+                  key={book.id}
+                  className="card flex flex-wrap items-center justify-between gap-4 p-5"
+                >
+                  <div className="space-y-1">
+                    <h3 className="m-0 text-base font-bold text-ink">
                       #{book.id} {book.title}
                     </h3>
-                    <p className="book-author">{book.author}</p>
-                    <p className="muted">
+                    <p className="m-0 text-sm text-muted">{book.author}</p>
+                    <p className="m-0 text-xs text-muted">
                       Цена: {book.price.toFixed(2)} ₽ · Остаток: {book.stock} · Продавец:{' '}
                       <code>{book.seller_id}</code>
                     </p>
                   </div>
 
-                  <div className="inline-gap">
+                  <div className="flex flex-wrap items-center gap-2">
                     <button
-                      className="btn btn-primary"
+                      type="button"
+                      className="btn btn-primary btn-sm"
                       disabled={busy}
                       onClick={() => handleSetStatus(book.id, 'APPROVED')}
                     >
+                      <Check className="h-4 w-4" />
                       Одобрить
                     </button>
                     <button
-                      className="btn btn-secondary"
+                      type="button"
+                      className="btn btn-secondary btn-sm"
                       disabled={busy}
                       onClick={() => handleSetStatus(book.id, 'REJECTED')}
                     >
+                      <XCircle className="h-4 w-4" />
                       Отклонить
                     </button>
                     <button
-                      className="btn btn-danger"
+                      type="button"
+                      className="btn btn-danger btn-sm"
                       disabled={busy}
                       onClick={() => handleSetStatus(book.id, 'BLOCKED')}
                     >
+                      <Ban className="h-4 w-4" />
                       Заблокировать
                     </button>
                     <button
-                      className="btn btn-danger-outline"
+                      type="button"
+                      className="btn btn-danger-outline btn-sm"
                       disabled={busy}
                       onClick={() => handleDelete(book.id)}
                     >
+                      <Trash2 className="h-4 w-4" />
                       Удалить
                     </button>
                   </div>
@@ -204,17 +230,19 @@ export function ModerationPage() {
             {data.pages > 1 && (
               <div className="pagination">
                 <button
-                  className="btn btn-secondary"
+                  type="button"
+                  className="btn btn-secondary btn-sm"
                   disabled={page <= 1}
                   onClick={() => setPage((p) => p - 1)}
                 >
                   Назад
                 </button>
-                <span>
+                <span className="text-sm text-muted">
                   Страница {data.page} из {data.pages}
                 </span>
                 <button
-                  className="btn btn-secondary"
+                  type="button"
+                  className="btn btn-secondary btn-sm"
                   disabled={page >= data.pages}
                   onClick={() => setPage((p) => p + 1)}
                 >
