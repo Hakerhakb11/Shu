@@ -57,9 +57,18 @@ async def get_recommendations(
     repository = RecommendationRepository(session)
     now = datetime.now(timezone.utc)
     views = await repository.recent_views(user_id, now)
-    items = await repository.available_candidates()
+    published = await repository.recent_publications(user_id)
+    signals = [*views, *published]
+    items = await repository.available_candidates(
+        user_id,
+        {category for _, category, _, _ in signals},
+        {author.strip().lower() for _, _, author, _ in signals},
+    )
     return RecommendationResponse(
-        items=[_to_list_item_response(item) for item in rank_recommendations(items, views, now)]
+        items=[
+            _to_list_item_response(item)
+            for item in rank_recommendations(items, views, now, published)
+        ]
     )
 
 

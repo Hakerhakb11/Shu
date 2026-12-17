@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import delete, func, literal, select
+from sqlalchemy import case, delete, func, literal, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -64,11 +64,39 @@ class RecommendationRepository:
             for item_id, category, author, viewed_at in result
         ]
 
-    async def available_candidates(self) -> list[Item]:
+    async def recent_publications(self, user_id: str) -> list[tuple[int, int, str, datetime]]:
+        result = await self.session.execute(
+            select(ItemModel.id, ItemModel.category_id, ItemModel.author, ItemModel.created_at)
+            .where(ItemModel.seller_id == user_id, ItemModel.status == ItemStatus.APPROVED.value)
+            .order_by(ItemModel.created_at.desc(), ItemModel.id.desc())
+            .limit(HISTORY_LIMIT)
+        )
+        return [
+            (item_id, category, author, created_at)
+            for item_id, category, author, created_at in result
+        ]
+
+    async def available_candidates(
+        self,
+        user_id: str | None = None,
+        categories: set[int] | None = None,
+        authors: set[str] | None = None,
+    ) -> list[Item]:
+        priority = literal(0)
+        if categories:
+            priority = priority + case((ItemModel.category_id.in_(categories), 1), else_=0)
+        if authors:
+            priority = priority + case(
+                (func.lower(func.trim(ItemModel.author)).in_(authors), 2), else_=0
+            )
+        filters = [ItemModel.status == ItemStatus.APPROVED.value, ItemStockModel.quantity > 0]
+        if user_id is not None:
+            filters.append(ItemModel.seller_id != user_id)
         available = (
             select(
                 ItemModel.id.label("id"),
                 ItemModel.category_id.label("category_id"),
+                priority.label("priority"),
                 func.row_number()
                 .over(
                     partition_by=(
@@ -81,12 +109,13 @@ class RecommendationRepository:
                 .label("edition_rank"),
             )
             .join(ItemStockModel, ItemStockModel.item_id == ItemModel.id)
-            .where(ItemModel.status == ItemStatus.APPROVED.value, ItemStockModel.quantity > 0)
+            .where(*filters)
             .subquery()
         )
         eligible = (
             select(
                 available.c.id,
+                available.c.priority,
                 func.row_number()
                 .over(partition_by=available.c.category_id, order_by=available.c.id.desc())
                 .label("category_rank"),
@@ -96,7 +125,7 @@ class RecommendationRepository:
         )
         candidates = (
             select(eligible.c.id, eligible.c.category_rank)
-            .order_by(eligible.c.category_rank, eligible.c.id.desc())
+            .order_by(eligible.c.priority.desc(), eligible.c.category_rank, eligible.c.id.desc())
             .limit(CANDIDATE_LIMIT)
             .subquery()
         )

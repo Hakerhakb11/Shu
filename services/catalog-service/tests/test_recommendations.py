@@ -26,10 +26,10 @@ async def test_recommendations_api(client: AsyncClient, test_session: AsyncSessi
     assert empty.json() == {"items": []}
     assert empty.headers["Cache-Control"] == "private, no-store"
 
-    async def create(title, author, category, stock=1, approved=True):
+    async def create(title, author, category, stock=1, approved=True, owner="seller"):
         response = await client.post(
             "/catalog/items",
-            headers={"X-User-Id": "seller", "X-User-Role": "SELLER"},
+            headers={"X-User-Id": owner, "X-User-Role": "SELLER"},
             json={
                 "title": title,
                 "author": author,
@@ -98,6 +98,14 @@ async def test_recommendations_api(client: AsyncClient, test_session: AsyncSessi
     repository = RecommendationRepository(test_session)
     await repository.purge_expired(datetime.now(timezone.utc) + timedelta(days=91))
     assert await recommendation_ids(reader) == cold
+
+    own = await create("My publication", "Other author", first, owner="reader")
+    for index in range(4):
+        await create(f"Unrelated {index}", "Unrelated author", second)
+    ranked = await recommendation_ids(reader)
+    assert len(ranked) == 4
+    assert ranked[0] == category_match
+    assert own not in ranked
 
 
 def test_recommendations_weight_freshness_and_fallback() -> None:

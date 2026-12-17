@@ -5,7 +5,7 @@ from app.domain.models import Item
 
 HISTORY_LIMIT = 50
 CANDIDATE_LIMIT = 240
-RECOMMENDATION_LIMIT = 12
+RECOMMENDATION_LIMIT = 4
 VIEW_INTERVAL = timedelta(hours=24)
 RETENTION = timedelta(days=90)
 
@@ -44,12 +44,15 @@ def _cold_start_representatives(items: list[Item]) -> list[Item]:
 
 
 def rank_recommendations(
-    items: list[Item], views: list[tuple[int, int, str, datetime]], now: datetime
+    items: list[Item],
+    views: list[tuple[int, int, str, datetime]],
+    now: datetime,
+    published: list[tuple[int, int, str, datetime]] | None = None,
 ) -> list[Item]:
     viewed = {item_id for item_id, _, _, _ in views}
     authors: dict[str, int] = {}
     categories: dict[int, int] = {}
-    for _, category, author, viewed_at in views:
+    for _, category, author, viewed_at in [*views, *(published or [])]:
         age = (
             now - viewed_at.replace(tzinfo=timezone.utc)
             if viewed_at.tzinfo is None
@@ -69,7 +72,7 @@ def rank_recommendations(
     )
     fallback = [item for item in items if item.id not in viewed]
     already_viewed = [item for item in items if item.id in viewed]
-    chosen = _cold_start_representatives(items) if not views else []
+    chosen = _cold_start_representatives(items) if not authors else []
     identities = {_edition_identity(item) for item in chosen}
     for pool in (personalized, fallback, already_viewed):
         while pool and len(chosen) < RECOMMENDATION_LIMIT:
@@ -77,7 +80,8 @@ def rank_recommendations(
                 (
                     index
                     for index, item in enumerate(pool)
-                    if not chosen or item.category_id != chosen[-1].category_id
+                    if (pool is not personalized or score(item) == score(pool[0]))
+                    and (not chosen or item.category_id != chosen[-1].category_id)
                 ),
                 0,
             )
