@@ -1,4 +1,13 @@
 import { useCallback, useEffect, useState } from 'react';
+import {
+  BookMarked,
+  BookOpen,
+  LogIn,
+  LogOut,
+  PlusCircle,
+  ShieldCheck,
+  ShoppingBag,
+} from 'lucide-react';
 import { cartApi } from './api/client';
 import { useAuth } from './context/AuthContext';
 import { AuthPage } from './pages/AuthPage';
@@ -61,62 +70,112 @@ export function App() {
     }
   };
 
+  const navBtnClass = (active: boolean) =>
+    `inline-flex min-h-10 items-center gap-2 rounded-xl px-3.5 py-2 text-sm font-medium transition-colors cursor-pointer ${
+      active
+        ? 'bg-brand-soft text-brand font-semibold'
+        : 'text-ink hover:bg-field'
+    }`;
+
   return (
-    <div className="app-shell">
-      <header className="navbar">
-        <div className="container navbar-inner">
-          <button className="brand" onClick={() => setView('catalog')}>
-            Shu <span>Книги</span>
+    <div className="min-h-screen bg-canvas text-ink">
+      <header className="sticky top-0 z-20 border-b border-line bg-surface/90 backdrop-blur-md">
+        <div className="container flex min-h-16 flex-wrap items-center justify-between gap-3 py-2">
+          <button
+            type="button"
+            className="inline-flex items-center gap-2.5 border-0 bg-transparent p-0 text-left cursor-pointer"
+            onClick={() => setView('catalog')}
+          >
+            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-brand text-white shadow-xs">
+              <BookOpen className="h-5 w-5" />
+            </span>
+            <span className="text-xl font-extrabold tracking-tight text-brand">
+              Shu <span className="text-sm font-normal text-muted">Книги</span>
+            </span>
           </button>
 
-          <nav className="nav-links">
+          <nav className="flex flex-wrap items-center gap-1.5" aria-label="Основная навигация">
             <button
-              className={`nav-btn ${view === 'catalog' ? 'active' : ''}`}
+              type="button"
+              className={navBtnClass(view === 'catalog')}
               onClick={() => setView('catalog')}
             >
+              <BookOpen className="h-4 w-4" />
               Каталог
             </button>
 
             {user && (
               <button
-                className={`nav-btn ${view === 'cart' ? 'active' : ''}`}
+                type="button"
+                className={navBtnClass(view === 'cart')}
                 onClick={() => setView('cart')}
               >
-                Корзина {cartCount > 0 && <span className="pill">{cartCount}</span>}
+                <ShoppingBag className="h-4 w-4" />
+                Корзина
+                {cartCount > 0 && (
+                  <span className="inline-flex min-w-5 items-center justify-center rounded-full bg-brand px-1.5 py-0.5 text-xs font-semibold text-white">
+                    {cartCount}
+                  </span>
+                )}
               </button>
             )}
 
             {canSell && (
               <button
-                className={`nav-btn ${view === 'seller' ? 'active' : ''}`}
+                type="button"
+                className={navBtnClass(view === 'seller')}
                 onClick={() => setView('seller')}
               >
-                {user?.role === 'SELLER' ? 'Мои товары' : 'Продать книгу'}
+                {user?.role === 'SELLER' ? (
+                  <>
+                    <BookMarked className="h-4 w-4" />
+                    Мои товары
+                  </>
+                ) : (
+                  <>
+                    <PlusCircle className="h-4 w-4" />
+                    Продать книгу
+                  </>
+                )}
               </button>
             )}
 
             {canModerate && (
               <button
-                className={`nav-btn ${view === 'moderation' ? 'active' : ''}`}
+                type="button"
+                className={navBtnClass(view === 'moderation')}
                 onClick={() => setView('moderation')}
               >
+                <ShieldCheck className="h-4 w-4" />
                 Модерация
               </button>
             )}
           </nav>
 
-          <div className="nav-user">
+          <div className="flex items-center gap-2.5">
             {isRestoring ? (
-              <span className="muted">Проверка сессии...</span>
+              <span className="text-sm text-muted">Проверка сессии...</span>
             ) : user ? (
               <>
-                <span className="role-chip">{user.role}</span>
-                <button className="btn btn-secondary btn-sm" onClick={handleLogout}>
+                <span className="inline-flex items-center rounded-lg bg-brand-soft px-2.5 py-1 text-xs font-semibold text-brand">
+                  {user.role}
+                </span>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={handleLogout}
+                >
+                  <LogOut className="h-4 w-4" />
                   Выйти
                 </button>
               </>
             ) : (
-              <button className="btn btn-primary btn-sm" onClick={() => setView('auth')}>
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={() => setView('auth')}
+              >
+                <LogIn className="h-4 w-4" />
                 Войти
               </button>
             )}

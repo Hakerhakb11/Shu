@@ -1,7 +1,13 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { Camera, Pencil, Plus, Sparkles, Trash2, X } from 'lucide-react';
 import { ApiError, catalogApi } from '../api/client';
-import { belongsToField, editionFields, isEditionCharacteristic, trimEditionText } from '../editionCharacteristics';
 import { useAuth } from '../context/AuthContext';
+import {
+  belongsToField,
+  editionFields,
+  isEditionCharacteristic,
+  trimEditionText,
+} from '../editionCharacteristics';
 import type { BookDetail, BookListItem, Category } from '../types';
 
 interface CharDraft {
@@ -10,6 +16,7 @@ interface CharDraft {
 }
 
 const blankEdition = { condition: '', publisher: '', year: '' };
+const CONDITION_PRESETS = ['Новое', 'Отличное', 'Хорошее', 'Б/у'] as const;
 
 export function SellerPage() {
   const { user, becomeSeller } = useAuth();
@@ -47,6 +54,7 @@ export function SellerPage() {
   const scanKey = useRef('');
   const photoInput = useRef<HTMLInputElement>(null);
   const [categorySearch, setCategorySearch] = useState('');
+
   const categoryGroups = new Map<string, Category[]>();
   const categoryQuery = categorySearch.trim().toLocaleLowerCase('ru');
   for (const cat of [...categories].sort((a, b) => a.name.localeCompare(b.name, 'ru'))) {
@@ -64,8 +72,8 @@ export function SellerPage() {
     try {
       const cats = await catalogApi.listCategories();
       const [authorOptions, genreOptions] = await Promise.all([
-        catalogApi.getBookAuthors(),
-        catalogApi.getBookGenres(),
+        catalogApi.getBookAuthors().catch(() => [] as string[]),
+        catalogApi.getBookGenres().catch(() => [] as string[]),
       ]);
       setCategories(cats);
       setAuthors(authorOptions);
@@ -96,7 +104,10 @@ export function SellerPage() {
 
   const recognizePhotos = async () => {
     if (!photos.length || scanRequest.current) return;
-    if (photos.length > 3 || photos.reduce((total, file) => total + file.size, 0) > 8 * 1024 * 1024) {
+    if (
+      photos.length > 3 ||
+      photos.reduce((total, file) => total + file.size, 0) > 8 * 1024 * 1024
+    ) {
       setScanMessage('Выберите до трёх фото общим размером не более 8 МиБ.');
       return;
     }
@@ -110,7 +121,11 @@ export function SellerPage() {
     setScanning(true);
     setScanMessage('');
     try {
-      const response = await catalogApi.suggestFromPhotos(photos, scanKey.current, controller.signal);
+      const response = await catalogApi.suggestFromPhotos(
+        photos,
+        scanKey.current,
+        controller.signal
+      );
       if (response.result) {
         const { book, description: recognized, description_id: sourceId } = response.result;
         if (book.title) setTitle(book.title);
@@ -168,7 +183,11 @@ export function SellerPage() {
     setError(null);
     setSuccess(null);
     const yearText = trimEditionText(edition.year);
-    if (edition.year !== originalEdition.year && yearText && !/^[1-9][0-9]{0,3}$/.test(yearText)) {
+    if (
+      edition.year !== originalEdition.year &&
+      yearText &&
+      !/^[1-9][0-9]{0,3}$/.test(yearText)
+    ) {
       setError('Укажите год от 1 до 9999 без ведущих нулей.');
       return;
     }
@@ -239,9 +258,13 @@ export function SellerPage() {
       setCategoryId(String(detail.category_id));
       setImageUrl(detail.image_url ?? '');
       const ordered = [...detail.characteristics].sort((a, b) => (a.id ?? 0) - (b.id ?? 0));
-      const rawYear = ordered.slice().reverse().find((entry) =>
-        belongsToField(entry.name, 'year', 'Год издания') && trimEditionText(entry.value),
-      );
+      const rawYear = ordered
+        .slice()
+        .reverse()
+        .find(
+          (entry) =>
+            belongsToField(entry.name, 'year', 'Год издания') && trimEditionText(entry.value)
+        );
       const activeEdition = {
         condition: detail.condition ?? '',
         publisher: detail.publisher ?? '',
@@ -249,8 +272,14 @@ export function SellerPage() {
       };
       setEdition(activeEdition);
       setOriginalEdition(activeEdition);
-      setOriginalEditionChars(ordered.filter((entry) => isEditionCharacteristic(entry.name)).map(({ name, value }) => ({ name, value })));
-      const otherChars = ordered.filter((entry) => !isEditionCharacteristic(entry.name)).map(({ name, value }) => ({ name, value }));
+      setOriginalEditionChars(
+        ordered
+          .filter((entry) => isEditionCharacteristic(entry.name))
+          .map(({ name, value }) => ({ name, value }))
+      );
+      const otherChars = ordered
+        .filter((entry) => !isEditionCharacteristic(entry.name))
+        .map(({ name, value }) => ({ name, value }));
       setOriginalChars(otherChars);
       setChars(otherChars);
       window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -270,9 +299,23 @@ export function SellerPage() {
     }
   };
 
+  const trimmedPreviewUrl = imageUrl.trim();
+  const genreValue = chars.find((item) => item.name === 'Жанр')?.value ?? '';
+  const filteredAuthors = authors
+    .filter((item) => item.toLocaleLowerCase('ru').includes(author.toLocaleLowerCase('ru')))
+    .slice(0, 30);
+
   return (
     <section className="stack-lg">
-      <h1>Кабинет продавца</h1>
+      <div className="page-header">
+        <div>
+          <h1>Кабинет продавца</h1>
+          <p className="mt-1 text-sm text-muted">
+            Размещайте книги на витрине и управляйте остатками в одном месте.
+          </p>
+        </div>
+      </div>
+
       {user?.role === 'CLIENT' && (
         <div className="alert alert-warning">
           Вы сейчас в роли покупателя (CLIENT). При публикации первого объявления аккаунту
@@ -288,184 +331,524 @@ export function SellerPage() {
         </div>
       )}
 
-      <div className="two-col">
-        <div className="card">
-          <h2>{editingId ? `Редактирование книги #${editingId}` : 'Добавить новую книгу'}</h2>
-          <form onSubmit={handleSubmitBook} className="form">
-            <label>
-              Фото книги
-              <input ref={photoInput} type="file" accept="image/jpeg,image/png,image/webp" multiple
-                disabled={scanning || submitting}
-                onChange={(e) => {
-                  setPhotos(Array.from(e.target.files ?? []));
-                  scanKey.current = '';
-                  setScanMessage('');
-                }} />
-            </label>
-            <div className="form-actions">
-              <button type="button" className="btn btn-secondary" onClick={recognizePhotos}
-                disabled={!photos.length || scanning || submitting}>
-                {scanning ? 'Распознаём книгу…' : 'Распознать по фото'}
-              </button>
-            </div>
-            {scanMessage && <div role="status">{scanMessage}</div>}
-            <label>
-              Название
-              <input required readOnly={scanning} value={title} onChange={(e) => setTitle(e.target.value)} />
-            </label>
-            <label>
-              Автор
-              <div className="suggestion-field">
-                <input required readOnly={scanning} value={author}
-                  onFocus={() => setAuthorMenuOpen(true)}
-                  onBlur={() => window.setTimeout(() => setAuthorMenuOpen(false), 120)}
-                  onChange={(e) => setAuthor(e.target.value)} />
-                {authorMenuOpen && <div className="suggestion-menu">
-                  {authors.filter((item) => item.toLocaleLowerCase('ru').includes(author.toLocaleLowerCase('ru'))).slice(0, 30).map((item) => (
-                    <button type="button" key={item} onMouseDown={() => { setAuthor(item); setAuthorMenuOpen(false); }}>{item}</button>
-                  ))}
-                </div>}
-              </div>
-            </label>
-            <label>
-              Жанр
-              <div className="suggestion-field">
-                <input readOnly={scanning} value={chars.find((item) => item.name === 'Жанр')?.value ?? ''}
-                  onFocus={() => setGenreMenuOpen(true)}
-                  onBlur={() => window.setTimeout(() => setGenreMenuOpen(false), 120)}
-                  onChange={(e) => setChars((current) => [...current.filter((item) => item.name !== 'Жанр'), { name: 'Жанр', value: e.target.value }])} />
-                {genreMenuOpen && <div className="suggestion-menu">
-                  {genres.slice(0, 50).map((item) => (
-                    <button type="button" key={item} onMouseDown={() => { setChars((current) => [...current.filter((entry) => entry.name !== 'Жанр'), { name: 'Жанр', value: item }]); setGenreMenuOpen(false); }}>{item}</button>
-                  ))}
-                </div>}
-              </div>
-            </label>
-            {categories.length > 1 && <label>
-              Поиск категории
-              <input type="search" value={categorySearch}
-                onChange={(e) => setCategorySearch(e.target.value)} placeholder="Название категории" />
-            </label>}
-            <label>
-              Категория
-              <select
-                aria-label="Категория"
-                required
-                value={categoryId}
-                disabled={categories.length === 0}
-                onChange={(e) => setCategoryId(e.target.value)}
-              >
-                <option value="" disabled>
-                  Выберите категорию
-                </option>
-                {[...categoryGroups].map(([letter, group]) => (
-                  <optgroup key={letter} label={letter}>
-                    {group.map((cat) => <option key={cat.id} value={cat.id}>{cat.name}</option>)}
-                  </optgroup>
-                ))}
-              </select>
-            </label>
-            <div className="form-row">
-              <label>
-                Цена (₽)
-                <input
-                  type="number"
-                  step="0.01"
-                  min="0.01"
-                  required
-                  value={price}
-                  onChange={(e) => setPrice(e.target.value)}
-                />
-              </label>
-              <label>
-                Остаток (шт.)
-                <input
-                  type="number"
-                  min="0"
-                  required
-                  value={stock}
-                  onChange={(e) => setStock(e.target.value)}
-                />
-              </label>
-            </div>
-            <label>
-              URL обложки (необязательно)
-              <input
-                type="url"
-                value={imageUrl}
-                onChange={(e) => setImageUrl(e.target.value)}
-                placeholder="https://example.com/cover.jpg"
-              />
-            </label>
-            <label>
-              Описание
-              <textarea
-                rows={3}
-                required
-                readOnly={scanning}
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-              />
-            </label>
+      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[1.25fr_0.95fr]">
+        <div className="card p-6 sm:p-7">
+          <h2 className="m-0 mb-6 text-2xl font-bold tracking-tight text-ink">
+            {editingId ? `Редактирование книги #${editingId}` : 'Добавить новую книгу'}
+          </h2>
 
-            <div className="seller-edition">
-              {editionFields.map(([key, label]) => (
-                <label key={key}>{label}
-                  <input value={edition[key]} maxLength={key === 'year' ? 4 : 255}
-                    inputMode={key === 'year' ? 'numeric' : undefined}
-                    onChange={(event) => setEdition({ ...edition, [key]: event.target.value })} />
-                </label>
-              ))}
-            </div>
+          <form onSubmit={handleSubmitBook} className="space-y-8">
+            <div className="rounded-2xl border border-line bg-field/60 p-4 sm:p-5 space-y-3">
+              <div className="flex items-start gap-3">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-brand-soft text-brand">
+                  <Sparkles className="h-4 w-4" />
+                </span>
+                <div>
+                  <h3 className="m-0 text-base font-bold text-ink">Быстрое заполнение по фото</h3>
+                  <p className="mt-0.5 text-xs text-muted">
+                    Загрузите 1–3 фото обложки или титульного листа (JPEG, PNG, WebP до 8 МиБ),
+                    чтобы автоматически заполнить поля и аннотацию.
+                  </p>
+                </div>
+              </div>
 
-            <div>
-              <div className="inline-between">
-                <span className="label-text">Характеристики</span>
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+                <div className="flex-1 space-y-1.5">
+                  <label htmlFor="seller-photos" className="block text-sm font-semibold text-ink">
+                    Фото книги
+                  </label>
+                  <input
+                    id="seller-photos"
+                    ref={photoInput}
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    multiple
+                    disabled={scanning || submitting}
+                    className="cursor-pointer bg-surface file:mr-3 file:rounded-lg file:border-0 file:bg-brand-soft file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-brand"
+                    onChange={(e) => {
+                      setPhotos(Array.from(e.target.files ?? []));
+                      scanKey.current = '';
+                      setScanMessage('');
+                    }}
+                  />
+                </div>
                 <button
                   type="button"
-                  className="btn btn-secondary btn-sm"
-                  onClick={() => setChars((prev) => [...prev, { name: '', value: '' }])}
+                  className="btn btn-secondary shrink-0 min-h-11"
+                  onClick={recognizePhotos}
+                  disabled={!photos.length || scanning || submitting}
                 >
-                  + Добавить
+                  <Sparkles className="h-4 w-4" />
+                  {scanning ? 'Распознаём книгу…' : 'Распознать по фото'}
                 </button>
               </div>
-              {chars.map((ch, idx) => (
-                <div key={idx} className="char-edit-row">
-                  <input
-                    placeholder="Название (ISBN)"
-                    value={ch.name}
-                    onChange={(e) =>
-                      setChars((prev) =>
-                        prev.map((item, i) => (i === idx ? { ...item, name: e.target.value } : item))
-                      )
-                    }
-                  />
-                  <input
-                    placeholder="Значение"
-                    value={ch.value}
-                    onChange={(e) =>
-                      setChars((prev) =>
-                        prev.map((item, i) =>
-                          i === idx ? { ...item, value: e.target.value } : item
-                        )
-                      )
-                    }
-                  />
-                  <button
-                    type="button"
-                    className="btn btn-danger-outline btn-sm"
-                    onClick={() => setChars((prev) => prev.filter((_, i) => i !== idx))}
-                  >
-                    ×
-                  </button>
+
+              {scanMessage && (
+                <div
+                  role="status"
+                  className="rounded-xl bg-surface px-3.5 py-2.5 text-sm text-ink border border-line"
+                >
+                  {scanMessage}
                 </div>
-              ))}
+              )}
             </div>
 
-            <div className="form-actions">
+            <div className="space-y-4">
+              <div className="space-y-1.5">
+                <label htmlFor="seller-title" className="block text-sm font-semibold text-ink">
+                  Название
+                </label>
+                <div className="relative">
+                  <input
+                    id="seller-title"
+                    required
+                    readOnly={scanning}
+                    value={title}
+                    onChange={(e) => setTitle(e.target.value)}
+                    placeholder="Например, Мастер и Маргарита"
+                    className={title ? 'pr-10' : ''}
+                  />
+                  {title && !scanning && (
+                    <button
+                      type="button"
+                      aria-label="Очистить название"
+                      onClick={() => setTitle('')}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 rounded-full p-1 text-muted hover:bg-black/5 hover:text-ink cursor-pointer"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <label htmlFor="seller-author" className="block text-sm font-semibold text-ink">
+                  Автор
+                </label>
+                <div className="suggestion-field">
+                  <div className="relative">
+                    <input
+                      id="seller-author"
+                      required
+                      readOnly={scanning}
+                      value={author}
+                      onFocus={() => setAuthorMenuOpen(true)}
+                      onBlur={() => window.setTimeout(() => setAuthorMenuOpen(false), 120)}
+                      onChange={(e) => setAuthor(e.target.value)}
+                      placeholder="Имя и фамилия автора"
+                      className={author ? 'pr-10' : ''}
+                    />
+                    {author && !scanning && (
+                      <button
+                        type="button"
+                        aria-label="Очистить автора"
+                        onClick={() => setAuthor('')}
+                        className="absolute right-3 top-1/2 -translate-y-1/2 rounded-full p-1 text-muted hover:bg-black/5 hover:text-ink cursor-pointer"
+                      >
+                        <X className="h-4 w-4" />
+                      </button>
+                    )}
+                  </div>
+                  {authorMenuOpen && filteredAuthors.length > 0 && (
+                    <div className="suggestion-menu">
+                      {filteredAuthors.map((item) => (
+                        <button
+                          type="button"
+                          key={item}
+                          onMouseDown={() => {
+                            setAuthor(item);
+                            setAuthorMenuOpen(false);
+                          }}
+                        >
+                          {item}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+                <p className="text-xs text-muted">
+                  Если автор неизвестен или это сборник, укажите «Другой».
+                </p>
+              </div>
+            </div>
+
+            <div className="border-t border-line pt-6 space-y-4">
+              <div>
+                <h3 className="m-0 text-lg font-bold text-ink">Состояние</h3>
+                <p className="mt-1 text-xs text-muted">
+                  Выберите быстрый вариант или уточните состояние текстом.
+                </p>
+              </div>
+
+              <div className="flex flex-wrap gap-2">
+                {CONDITION_PRESETS.map((preset) => {
+                  const selected = trimEditionText(edition.condition) === preset;
+                  return (
+                    <button
+                      key={preset}
+                      type="button"
+                      disabled={scanning}
+                      onClick={() => setEdition({ ...edition, condition: preset })}
+                      className={`min-h-10 rounded-xl px-4 py-2 text-sm font-semibold transition-colors cursor-pointer ${
+                        selected
+                          ? 'bg-ink text-white shadow-xs'
+                          : 'bg-field text-ink hover:bg-field-hover'
+                      }`}
+                    >
+                      {preset}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="space-y-1.5">
+                <label htmlFor="seller-condition" className="block text-sm font-semibold text-ink">
+                  Состояние
+                </label>
+                <div className="relative">
+                  <input
+                    id="seller-condition"
+                    readOnly={scanning}
+                    value={edition.condition}
+                    maxLength={255}
+                    onChange={(event) =>
+                      setEdition({ ...edition, condition: event.target.value })
+                    }
+                    placeholder="Новое, отличное, следы чтения..."
+                    className={edition.condition ? 'pr-10' : ''}
+                  />
+                  {edition.condition && !scanning && (
+                    <button
+                      type="button"
+                      aria-label="Очистить состояние"
+                      onClick={() => setEdition({ ...edition, condition: '' })}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 rounded-full p-1 text-muted hover:bg-black/5 hover:text-ink cursor-pointer"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            <div className="border-t border-line pt-6 space-y-4">
+              <div>
+                <h3 className="m-0 text-lg font-bold text-ink">Характеристики</h3>
+                <p className="mt-1 text-xs text-muted">
+                  Укажите их, чтобы покупателям было проще найти объявление.
+                </p>
+              </div>
+
+              <div className="space-y-1.5">
+                <label htmlFor="seller-genre" className="block text-sm font-semibold text-ink">
+                  Жанр
+                </label>
+                <div className="suggestion-field">
+                  <div className="relative">
+                    <input
+                      id="seller-genre"
+                      readOnly={scanning}
+                      value={genreValue}
+                      onFocus={() => setGenreMenuOpen(true)}
+                      onBlur={() => window.setTimeout(() => setGenreMenuOpen(false), 120)}
+                      onChange={(e) =>
+                        setChars((current) => [
+                          ...current.filter((item) => item.name !== 'Жанр'),
+                          { name: 'Жанр', value: e.target.value },
+                        ])
+                      }
+                      placeholder="Выберите или введите жанр"
+                      className={genreValue ? 'pr-10' : ''}
+                    />
+                    {genreValue && !scanning && (
+                      <button
+                        type="button"
+                        aria-label="Очистить жанр"
+                        onClick={() =>
+                          setChars((current) => current.filter((item) => item.name !== 'Жанр'))
+                        }
+                        className="absolute right-3 top-1/2 -translate-y-1/2 rounded-full p-1 text-muted hover:bg-black/5 hover:text-ink cursor-pointer"
+                      >
+                        <X className="h-4 w-4" />
+                      </button>
+                    )}
+                  </div>
+                  {genreMenuOpen && genres.length > 0 && (
+                    <div className="suggestion-menu">
+                      {genres.slice(0, 50).map((item) => (
+                        <button
+                          type="button"
+                          key={item}
+                          onMouseDown={() => {
+                            setChars((current) => [
+                              ...current.filter((entry) => entry.name !== 'Жанр'),
+                              { name: 'Жанр', value: item },
+                            ]);
+                            setGenreMenuOpen(false);
+                          }}
+                        >
+                          {item}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {categories.length > 1 && (
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="seller-cat-search"
+                    className="block text-sm font-semibold text-ink"
+                  >
+                    Поиск категории
+                  </label>
+                  <input
+                    id="seller-cat-search"
+                    type="search"
+                    value={categorySearch}
+                    onChange={(e) => setCategorySearch(e.target.value)}
+                    placeholder="Название категории"
+                  />
+                </div>
+              )}
+
+              <div className="space-y-1.5">
+                <label htmlFor="seller-category" className="block text-sm font-semibold text-ink">
+                  Категория
+                </label>
+                <select
+                  id="seller-category"
+                  aria-label="Категория"
+                  required
+                  value={categoryId}
+                  disabled={categories.length === 0}
+                  onChange={(e) => setCategoryId(e.target.value)}
+                >
+                  <option value="" disabled>
+                    Выберите категорию
+                  </option>
+                  {[...categoryGroups].map(([letter, group]) => (
+                    <optgroup key={letter} label={letter}>
+                      {group.map((cat) => (
+                        <option key={cat.id} value={cat.id}>
+                          {cat.name}
+                        </option>
+                      ))}
+                    </optgroup>
+                  ))}
+                </select>
+              </div>
+
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <label htmlFor="seller-publisher" className="block text-sm font-semibold text-ink">
+                    Издательство
+                  </label>
+                  <div className="relative">
+                    <input
+                      id="seller-publisher"
+                      readOnly={scanning}
+                      value={edition.publisher}
+                      maxLength={255}
+                      onChange={(event) =>
+                        setEdition({ ...edition, publisher: event.target.value })
+                      }
+                      placeholder="Например, Эксмо"
+                      className={edition.publisher ? 'pr-10' : ''}
+                    />
+                    {edition.publisher && !scanning && (
+                      <button
+                        type="button"
+                        aria-label="Очистить издательство"
+                        onClick={() => setEdition({ ...edition, publisher: '' })}
+                        className="absolute right-3 top-1/2 -translate-y-1/2 rounded-full p-1 text-muted hover:bg-black/5 hover:text-ink cursor-pointer"
+                      >
+                        <X className="h-4 w-4" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label htmlFor="seller-year" className="block text-sm font-semibold text-ink">
+                    Год издания
+                  </label>
+                  <div className="relative">
+                    <input
+                      id="seller-year"
+                      readOnly={scanning}
+                      value={edition.year}
+                      maxLength={4}
+                      inputMode="numeric"
+                      onChange={(event) => setEdition({ ...edition, year: event.target.value })}
+                      placeholder="Например, 2021"
+                      className={edition.year ? 'pr-10' : ''}
+                    />
+                    {edition.year && !scanning && (
+                      <button
+                        type="button"
+                        aria-label="Очистить год издания"
+                        onClick={() => setEdition({ ...edition, year: '' })}
+                        className="absolute right-3 top-1/2 -translate-y-1/2 rounded-full p-1 text-muted hover:bg-black/5 hover:text-ink cursor-pointer"
+                      >
+                        <X className="h-4 w-4" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              <div className="space-y-2.5 pt-1">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-sm font-semibold text-ink">Дополнительные поля</span>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => setChars((prev) => [...prev, { name: '', value: '' }])}
+                  >
+                    <Plus className="h-4 w-4" />
+                    Добавить
+                  </button>
+                </div>
+
+                {chars.map((ch, idx) => (
+                  <div key={idx} className="grid grid-cols-[1fr_1fr_auto] gap-2">
+                    <input
+                      placeholder="Название (ISBN)"
+                      value={ch.name}
+                      onChange={(e) =>
+                        setChars((prev) =>
+                          prev.map((item, i) =>
+                            i === idx ? { ...item, name: e.target.value } : item
+                          )
+                        )
+                      }
+                    />
+                    <input
+                      placeholder="Значение"
+                      value={ch.value}
+                      onChange={(e) =>
+                        setChars((prev) =>
+                          prev.map((item, i) =>
+                            i === idx ? { ...item, value: e.target.value } : item
+                          )
+                        )
+                      }
+                    />
+                    <button
+                      type="button"
+                      aria-label="Удалить характеристику"
+                      className="btn btn-danger-outline btn-sm px-3"
+                      onClick={() => setChars((prev) => prev.filter((_, i) => i !== idx))}
+                    >
+                      ×
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="border-t border-line pt-6 space-y-5">
+              <h3 className="m-0 text-lg font-bold text-ink">Подробности</h3>
+
+              <div className="space-y-2">
+                <span className="block text-sm font-semibold text-ink">Фотография обложки</span>
+                <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
+                  <div className="flex h-32 w-28 shrink-0 flex-col items-center justify-center overflow-hidden rounded-2xl bg-field text-muted">
+                    {trimmedPreviewUrl ? (
+                      <img
+                        src={trimmedPreviewUrl}
+                        alt="Предпросмотр обложки"
+                        className="h-full w-full object-cover"
+                      />
+                    ) : (
+                      <>
+                        <Camera className="h-6 w-6 stroke-[1.75]" />
+                        <span className="mt-1.5 text-xs font-medium">Обложка</span>
+                      </>
+                    )}
+                  </div>
+
+                  <div className="flex-1 space-y-1.5">
+                    <label htmlFor="seller-image" className="block text-sm font-semibold text-ink">
+                      URL обложки (необязательно)
+                    </label>
+                    <input
+                      id="seller-image"
+                      type="url"
+                      value={imageUrl}
+                      onChange={(e) => setImageUrl(e.target.value)}
+                      placeholder="https://example.com/cover.jpg"
+                    />
+                    <p className="text-xs text-muted">
+                      Вставьте прямую ссылку на изображение — превью появится слева.
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <label htmlFor="seller-description" className="block text-sm font-semibold text-ink">
+                  Описание
+                </label>
+                <textarea
+                  id="seller-description"
+                  rows={4}
+                  required
+                  readOnly={scanning}
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                  placeholder="Расскажите о состоянии книги, заметках, особенностях издания..."
+                />
+                <p className="text-xs text-muted">
+                  Не указывайте в описании телефон и e-mail — покупатели смогут написать вам в
+                  личном чате.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <label htmlFor="seller-price" className="block text-sm font-semibold text-ink">
+                    Цена (₽)
+                  </label>
+                  <div className="relative">
+                    <input
+                      id="seller-price"
+                      type="number"
+                      step="0.01"
+                      min="0.01"
+                      required
+                      value={price}
+                      onChange={(e) => setPrice(e.target.value)}
+                      className="pr-10"
+                    />
+                    <span className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-sm font-semibold text-muted">
+                      ₽
+                    </span>
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label htmlFor="seller-stock" className="block text-sm font-semibold text-ink">
+                    Остаток (шт.)
+                  </label>
+                  <input
+                    id="seller-stock"
+                    type="number"
+                    min="0"
+                    required
+                    value={stock}
+                    onChange={(e) => setStock(e.target.value)}
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap gap-3 border-t border-line pt-5">
               <button
                 type="submit"
-                className="btn btn-primary"
+                className="btn btn-primary min-h-12 px-6"
                 disabled={submitting || scanning || categories.length === 0}
               >
                 {submitting
@@ -475,7 +858,12 @@ export function SellerPage() {
                     : 'Отправить на модерацию'}
               </button>
               {editingId && (
-                <button type="button" className="btn btn-secondary" onClick={resetForm} disabled={scanning}>
+                <button
+                  type="button"
+                  className="btn btn-secondary min-h-12 px-5"
+                  onClick={resetForm}
+                  disabled={scanning}
+                >
                   Отмена
                 </button>
               )}
@@ -483,21 +871,31 @@ export function SellerPage() {
           </form>
         </div>
 
-        <div className="stack">
+        <div className="space-y-5">
           {recentCreated.length > 0 && (
-            <div className="card">
-              <h3>Отправлено на модерацию в этой сессии</h3>
-              <ul className="simple-list">
+            <div className="card space-y-3">
+              <h3 className="m-0 text-base font-bold text-ink">
+                Отправлено на модерацию в этой сессии
+              </h3>
+              <ul className="m-0 list-none space-y-3 p-0">
                 {recentCreated.map((book) => (
-                  <li key={book.id} className="inline-between">
-                    <span>
-                      <strong>{book.title}</strong> — {book.price.toFixed(2)} ₽{' '}
-                      <span className="badge">{book.status}</span>
-                    </span>
+                  <li
+                    key={book.id}
+                    className="flex items-center justify-between gap-3 rounded-xl bg-field/60 p-3"
+                  >
+                    <div className="min-w-0">
+                      <strong className="block truncate text-sm text-ink">{book.title}</strong>
+                      <div className="mt-0.5 flex items-center gap-2 text-xs text-muted">
+                        <span>{book.price.toFixed(2)} ₽</span>
+                        <span className="badge">{book.status}</span>
+                      </div>
+                    </div>
                     <button
-                      className="btn btn-danger-outline btn-sm"
+                      type="button"
+                      className="btn btn-danger-outline btn-sm shrink-0"
                       onClick={() => handleDelete(book.id)}
                     >
+                      <Trash2 className="h-3.5 w-3.5" />
                       Удалить
                     </button>
                   </li>
@@ -506,32 +904,46 @@ export function SellerPage() {
             </div>
           )}
 
-          <div className="card">
-            <h3>Мои опубликованные книги ({publishedBooks.length})</h3>
+          <div className="card space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="m-0 text-base font-bold text-ink">
+                Мои опубликованные книги ({publishedBooks.length})
+              </h3>
+            </div>
+
             {publishedBooks.length === 0 ? (
-              <p className="muted">Одобренных книг пока нет.</p>
+              <p className="m-0 text-sm text-muted">Одобренных книг пока нет.</p>
             ) : (
-              <ul className="simple-list">
+              <ul className="m-0 list-none space-y-3 p-0">
                 {publishedBooks.map((book) => (
-                  <li key={book.id} className="inline-between">
-                    <div>
-                      <strong>{book.title}</strong>
-                      <div className="muted">
+                  <li
+                    key={book.id}
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line p-3.5"
+                  >
+                    <div className="min-w-0">
+                      <strong className="block truncate text-sm font-semibold text-ink">
+                        {book.title}
+                      </strong>
+                      <div className="mt-0.5 text-xs text-muted">
                         {book.author} · {book.price.toFixed(2)} ₽ · Остаток: {book.stock}
                       </div>
                     </div>
-                    <div className="inline-gap">
+                    <div className="flex items-center gap-2">
                       <button
+                        type="button"
                         className="btn btn-secondary btn-sm"
                         disabled={scanning}
                         onClick={() => handleStartEdit(book.id)}
                       >
+                        <Pencil className="h-3.5 w-3.5" />
                         Править
                       </button>
                       <button
+                        type="button"
                         className="btn btn-danger-outline btn-sm"
                         onClick={() => handleDelete(book.id)}
                       >
+                        <Trash2 className="h-3.5 w-3.5" />
                         Удалить
                       </button>
                     </div>
