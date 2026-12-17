@@ -1,5 +1,6 @@
 from datetime import datetime, timedelta, timezone
 
+import pytest
 from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -200,3 +201,38 @@ async def test_duplicate_editions_do_not_exhaust_candidate_pool(test_session: As
 
     candidates = await RecommendationRepository(test_session).available_candidates()
     assert [item.id for item in candidates] == [books[-1].id, books[1].id, books[0].id]
+
+
+@pytest.mark.parametrize("newest_is_duplicate", [False, True])
+async def test_duplicate_editions_can_fill_a_distinct_category(
+    test_session: AsyncSession, newest_is_duplicate: bool
+) -> None:
+    first = CategoryModel(name="First category", slug="first-category")
+    second = CategoryModel(name="Second category", slug="second-category")
+    test_session.add_all([first, second])
+    await test_session.flush()
+
+    second_titles = ["First book", "Second book"]
+    if newest_is_duplicate:
+        second_titles.reverse()
+    listings = [("First book", first), *((title, second) for title in second_titles)]
+    books = [
+        ItemModel(
+            title=title,
+            author="Author",
+            description="Book",
+            price=10,
+            category_id=category.id,
+            seller_id="seller",
+            status="APPROVED",
+            stock=ItemStockModel(quantity=1),
+        )
+        for title, category in listings
+    ]
+    test_session.add_all(books)
+    await test_session.flush()
+
+    candidates = await RecommendationRepository(test_session).available_candidates()
+    recommendations = rank_recommendations(candidates, [], datetime.now(timezone.utc))
+    distinct_second = books[1] if newest_is_duplicate else books[2]
+    assert [item.id for item in recommendations] == [distinct_second.id, books[0].id]

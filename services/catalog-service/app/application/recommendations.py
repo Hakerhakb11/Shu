@@ -10,6 +10,39 @@ VIEW_INTERVAL = timedelta(hours=24)
 RETENTION = timedelta(days=90)
 
 
+def _edition_identity(item: Item) -> tuple[str, str]:
+    return normalize(item.title), normalize(item.author)
+
+
+def _cold_start_representatives(items: list[Item]) -> list[Item]:
+    by_category: dict[int, list[Item]] = {}
+    for item in items:
+        by_category.setdefault(item.category_id, []).append(item)
+
+    representatives: dict[int, Item] = {}
+    owners: dict[tuple[str, str], int] = {}
+
+    def assign(category: int, visited: set[int]) -> bool:
+        if category in visited:
+            return False
+        visited.add(category)
+        for item in by_category[category]:
+            identity = _edition_identity(item)
+            owner = owners.get(identity)
+            if owner is None or assign(owner, visited):
+                representatives[category] = item
+                owners[identity] = category
+                return True
+        return False
+
+    for category in by_category:
+        assign(category, set())
+        if len(representatives) == RECOMMENDATION_LIMIT:
+            break
+
+    return [representatives[category] for category in by_category if category in representatives]
+
+
 def rank_recommendations(
     items: list[Item], views: list[tuple[int, int, str, datetime]], now: datetime
 ) -> list[Item]:
@@ -36,8 +69,8 @@ def rank_recommendations(
     )
     fallback = [item for item in items if item.id not in viewed]
     already_viewed = [item for item in items if item.id in viewed]
-    chosen: list[Item] = []
-    identities: set[tuple[str, str]] = set()
+    chosen = _cold_start_representatives(items) if not views else []
+    identities = {_edition_identity(item) for item in chosen}
     for pool in (personalized, fallback, already_viewed):
         while pool and len(chosen) < RECOMMENDATION_LIMIT:
             index = next(
@@ -49,7 +82,7 @@ def rank_recommendations(
                 0,
             )
             item = pool.pop(index)
-            identity = (normalize(item.title), normalize(item.author))
+            identity = _edition_identity(item)
             if identity not in identities:
                 identities.add(identity)
                 chosen.append(item)

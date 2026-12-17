@@ -14,11 +14,11 @@
 
 - `npm run build` — `40 modules transformed`.
 - `npm run test:browser` — `14 passed (6.4s), 1 skipped`. Браузерный набор проверяет регистрацию на 360 и 1280 px, восстановление сессии, поведение при сбое рекомендаций, запись просмотра и смену аккаунта во время запроса. Отдельный сценарий `through the running Gateway` — `1 passed`.
-- Catalog: `poetry run ruff check .` — `All checks passed!`, `poetry run ruff format --check .` — `51 files already formatted`, `poetry run pytest` — `34 passed, 4 warnings in 8.80s`. Маршруты и схемы рекомендаций в OpenAPI совпали с FastAPI.
+- Catalog: `poetry run ruff check .` — `All checks passed!`, `poetry run ruff format --check .` — `51 files already formatted`, `poetry run pytest` — `36 passed, 4 warnings in 7.65s`. Маршруты и схемы рекомендаций в OpenAPI совпали с FastAPI.
 - `docker compose config -q` — код 0. Изолированные образы Auth, Gateway, Cart и frontend собраны, `nginx -t` вернул `test is successful`.
-- PostgreSQL — `Running upgrade 003_open_library_edition_id -> 004_recommendation_views`. Миграция сохранила тестовую книгу. Двенадцать параллельных записей одного просмотра создали один сигнал. Проверены обновление после 24 часов и запрос доступных кандидатов. При 241 дубликате подборка по-прежнему включала две более старые разные книги.
+- PostgreSQL — `Running upgrade 003_open_library_edition_id -> 004_recommendation_views`. Миграция сохранила тестовую книгу. Двенадцать параллельных записей одного просмотра создали один сигнал. Проверены обновление после 24 часов и запрос доступных кандидатов. При 241 дубликате подборка включала две более старые разные книги. Обе перестановки новизны дублей в двух категориях прошли регрессию на PostgreSQL.
 - Живой сценарий через Chromium, Nginx и Gateway подтвердил регистрацию, разные категории в стартовой подборке, изменение ранга после просмотра, изоляцию аккаунтов, отказ гостю и выход.
-- Ревью выполняется.
+- Повторное ревью — `verdict: ship`. Дубли учитываются внутри категории до лимита кандидатов. Стартовая подборка подбирает разные книги для максимально возможного числа категорий в пределах пула и лимита.
 
 ## Эксплуатация
 

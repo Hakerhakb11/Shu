@@ -72,6 +72,7 @@ class RecommendationRepository:
                 func.row_number()
                 .over(
                     partition_by=(
+                        ItemModel.category_id,
                         func.lower(func.trim(ItemModel.title)),
                         func.lower(func.trim(ItemModel.author)),
                     ),
