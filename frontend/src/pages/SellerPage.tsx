@@ -2,13 +2,14 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { Camera, Pencil, Plus, Sparkles, Trash2, X } from 'lucide-react';
 import { ApiError, catalogApi } from '../api/client';
 import { useAuth } from '../context/AuthContext';
+import { DEAL_TYPE_OPTIONS, isZeroPriceDeal, POPULAR_REGIONS } from '../dealTypes';
 import {
   belongsToField,
   editionFields,
   isEditionCharacteristic,
   trimEditionText,
 } from '../editionCharacteristics';
-import type { BookDetail, BookListItem, Category } from '../types';
+import type { BookDetail, BookListItem, Category, DealType } from '../types';
 
 interface CharDraft {
   name: string;
@@ -33,6 +34,9 @@ export function SellerPage() {
   const [author, setAuthor] = useState('');
   const [description, setDescription] = useState('');
   const [price, setPrice] = useState('');
+  const [dealType, setDealType] = useState<DealType>('SELL_ONLY');
+  const [region, setRegion] = useState('');
+  const [regionMenuOpen, setRegionMenuOpen] = useState(false);
   const [stock, setStock] = useState('1');
   const [categoryId, setCategoryId] = useState('');
   const [imageUrl, setImageUrl] = useState('');
@@ -168,6 +172,8 @@ export function SellerPage() {
     setAuthor('');
     setDescription('');
     setPrice('');
+    setDealType('SELL_ONLY');
+    setRegion('');
     setStock('1');
     setImageUrl('');
     setEdition(blankEdition);
@@ -213,7 +219,9 @@ export function SellerPage() {
       author: author.trim(),
       description: description.trim(),
       description_source_id: descriptionSourceId,
-      price: Number(price),
+      price: isZeroPriceDeal(dealType) ? 0 : Number(price),
+      deal_type: dealType,
+      region: region.trim() || null,
       category_id: Number(categoryId),
       stock: Number(stock),
       image_url: imageUrl.trim() || null,
@@ -254,6 +262,8 @@ export function SellerPage() {
       setAuthor(detail.author);
       setDescription(detail.description);
       setPrice(String(detail.price));
+      setDealType(detail.deal_type ?? 'SELL_ONLY');
+      setRegion(detail.region ?? '');
       setStock(String(detail.stock));
       setCategoryId(String(detail.category_id));
       setImageUrl(detail.image_url ?? '');
@@ -300,7 +310,11 @@ export function SellerPage() {
   };
 
   const trimmedPreviewUrl = imageUrl.trim();
+  const zeroPriceDeal = isZeroPriceDeal(dealType);
   const genreValue = chars.find((item) => item.name === 'Жанр')?.value ?? '';
+  const filteredRegions = POPULAR_REGIONS.filter((item) =>
+    item.toLocaleLowerCase('ru').includes(region.trim().toLocaleLowerCase('ru'))
+  );
   const filteredAuthors = authors
     .filter((item) => item.toLocaleLowerCase('ru').includes(author.toLocaleLowerCase('ru')))
     .slice(0, 30);
@@ -699,6 +713,53 @@ export function SellerPage() {
                 </div>
               </div>
 
+              <div className="space-y-1.5">
+                <label htmlFor="seller-region" className="block text-sm font-semibold text-ink">
+                  Регион (необязательно)
+                </label>
+                <div className="suggestion-field">
+                  <div className="relative">
+                    <input
+                      id="seller-region"
+                      readOnly={scanning}
+                      value={region}
+                      maxLength={120}
+                      onFocus={() => setRegionMenuOpen(true)}
+                      onBlur={() => window.setTimeout(() => setRegionMenuOpen(false), 120)}
+                      onChange={(e) => setRegion(e.target.value)}
+                      placeholder="Например, Москва"
+                      className={region ? 'pr-10' : ''}
+                    />
+                    {region && !scanning && (
+                      <button
+                        type="button"
+                        aria-label="Очистить регион"
+                        onClick={() => setRegion('')}
+                        className="absolute right-3 top-1/2 -translate-y-1/2 rounded-full p-1 text-muted hover:bg-black/5 hover:text-ink cursor-pointer"
+                      >
+                        <X className="h-4 w-4" />
+                      </button>
+                    )}
+                  </div>
+                  {regionMenuOpen && filteredRegions.length > 0 && (
+                    <div className="suggestion-menu">
+                      {filteredRegions.map((item) => (
+                        <button
+                          type="button"
+                          key={item}
+                          onMouseDown={() => {
+                            setRegion(item);
+                            setRegionMenuOpen(false);
+                          }}
+                        >
+                          {item}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+
               <div className="space-y-2.5 pt-1">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-sm font-semibold text-ink">Дополнительные поля</span>
@@ -807,27 +868,57 @@ export function SellerPage() {
                 </p>
               </div>
 
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <div className="space-y-1.5">
-                  <label htmlFor="seller-price" className="block text-sm font-semibold text-ink">
-                    Цена (₽)
-                  </label>
-                  <div className="relative">
-                    <input
-                      id="seller-price"
-                      type="number"
-                      step="0.01"
-                      min="0.01"
-                      required
-                      value={price}
-                      onChange={(e) => setPrice(e.target.value)}
-                      className="pr-10"
-                    />
-                    <span className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-sm font-semibold text-muted">
-                      ₽
-                    </span>
-                  </div>
+              <div className="space-y-2">
+                <span className="block text-sm font-semibold text-ink">Тип сделки</span>
+                <div className="flex flex-wrap gap-2">
+                  {DEAL_TYPE_OPTIONS.map((option) => {
+                    const selected = dealType === option.value;
+                    return (
+                      <button
+                        key={option.value}
+                        type="button"
+                        disabled={scanning}
+                        onClick={() => setDealType(option.value)}
+                        className={`min-h-10 rounded-xl px-4 py-2 text-sm font-semibold transition-colors cursor-pointer ${
+                          selected
+                            ? 'bg-ink text-white shadow-xs'
+                            : 'bg-field text-ink hover:bg-field-hover'
+                        }`}
+                      >
+                        {option.shortLabel}
+                      </button>
+                    );
+                  })}
                 </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                {zeroPriceDeal ? (
+                  <div className="flex items-center rounded-xl border border-line bg-field/60 px-4 py-3 text-sm text-muted">
+                    Для этого типа сделки цена не требуется (0 ₽).
+                  </div>
+                ) : (
+                  <div className="space-y-1.5">
+                    <label htmlFor="seller-price" className="block text-sm font-semibold text-ink">
+                      Цена (₽)
+                    </label>
+                    <div className="relative">
+                      <input
+                        id="seller-price"
+                        type="number"
+                        step="0.01"
+                        min="0.01"
+                        required
+                        value={price}
+                        onChange={(e) => setPrice(e.target.value)}
+                        className="pr-10"
+                      />
+                      <span className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-sm font-semibold text-muted">
+                        ₽
+                      </span>
+                    </div>
+                  </div>
+                )}
 
                 <div className="space-y-1.5">
                   <label htmlFor="seller-stock" className="block text-sm font-semibold text-ink">

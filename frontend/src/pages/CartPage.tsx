@@ -270,7 +270,9 @@ export function CartPage({ onCartChanged, onGoToCatalog }: CartPageProps) {
             <button
               type="button"
               className="btn btn-primary min-h-12 px-6"
-              disabled={clearing || busyItemId !== null || cart.total_price <= 0}
+              disabled={
+                clearing || busyItemId !== null || !cart.items.some((item) => item.available)
+              }
               onClick={() => handleClearCart('Заказ оформлен (MVP), корзина очищена.')}
               title="Оформление заказа в MVP завершается очисткой корзины"
             >

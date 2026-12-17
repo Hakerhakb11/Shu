@@ -6,6 +6,7 @@ import type {
   CartItemQuantityResponse,
   CartResponse,
   Category,
+  DealType,
   LoginResponse,
   ModerationTargetStatus,
   PaginatedBooks,
@@ -254,6 +255,9 @@ export interface CatalogQuery {
   publisher?: string;
   year_from?: number;
   year_to?: number;
+  region?: string;
+  deal_type?: DealType[];
+  genre?: string;
 }
 
 export const catalogApi = {
@@ -269,8 +273,15 @@ export const catalogApi = {
     if (query.publisher) params.set('publisher', query.publisher);
     if (query.year_from !== undefined) params.set('year_from', String(query.year_from));
     if (query.year_to !== undefined) params.set('year_to', String(query.year_to));
+    if (query.region?.trim()) params.set('region', query.region.trim());
+    if (query.genre?.trim()) params.set('genre', query.genre.trim());
+    query.deal_type?.forEach((dt) => params.append('deal_type', dt));
     const qs = params.toString();
     return request<PaginatedBooks>(`/catalog/items${qs ? `?${qs}` : ''}`, { skipAuth: true });
+  },
+
+  listRegions(): Promise<string[]> {
+    return request<string[]>('/catalog/regions', { skipAuth: true });
   },
 
   getItem(itemId: number): Promise<BookDetail> {

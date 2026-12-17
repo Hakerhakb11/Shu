@@ -33,7 +33,7 @@ public class SecurityConfig {
                         .pathMatchers(HttpMethod.POST, "/catalog/items/batch").denyAll()
                         // публичное чтение каталога
                         .pathMatchers(HttpMethod.GET,
-                                "/catalog/items", "/catalog/items/*", "/catalog/categories").permitAll()
+                                "/catalog/items", "/catalog/items/*", "/catalog/categories", "/catalog/regions").permitAll()
                         // всё остальное: корзина, создание/правка товаров, модерация
                         .anyExchange().authenticated())
                 .oauth2ResourceServer(o -> o

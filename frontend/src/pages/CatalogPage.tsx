@@ -4,8 +4,9 @@ import { BookModal } from '../components/BookModal';
 import { Recommendations } from '../components/Recommendations';
 import { StorefrontCard } from '../components/StorefrontCard';
 import { useAuth } from '../context/AuthContext';
+import { DEAL_TYPE_OPTIONS } from '../dealTypes';
 import { trimEditionText } from '../editionCharacteristics';
-import type { Category, PaginatedBooks } from '../types';
+import type { Category, DealType, PaginatedBooks } from '../types';
 
 const filterFields = [
   ['search', 'Название или автор', 'search'],
@@ -28,6 +29,7 @@ export function CatalogPage({ onCartChanged, onRequireAuth }: {
   const [location, setLocation] = useState(window.location.search);
   const [draft, setDraft] = useState(() => new URLSearchParams(location));
   const [categories, setCategories] = useState<Category[]>([]);
+  const [regions, setRegions] = useState<string[]>([]);
   const [data, setData] = useState<PaginatedBooks | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -41,7 +43,8 @@ export function CatalogPage({ onCartChanged, onRequireAuth }: {
   const query = params.toString();
   const hasOpenBook = Number.isSafeInteger(bookId) && bookId > 0;
   const isHome = (!params.has('page') || params.get('page') === '1')
-    && ![...filterFields.map(([name]) => name), 'category_id'].some((name) => params.get(name));
+    && ![...filterFields.map(([name]) => name), 'category_id', 'region', 'genre'].some((name) => params.get(name))
+    && params.getAll('deal_type').length === 0;
 
   const navigate = (next: URLSearchParams) => {
     const search = next.size ? '?' + next.toString() : '';
@@ -62,12 +65,14 @@ export function CatalogPage({ onCartChanged, onRequireAuth }: {
 
   useEffect(() => {
     catalogApi.listCategories().then(setCategories).catch(() => setCategories([]));
+    catalogApi.listRegions().then(setRegions).catch(() => setRegions([]));
   }, []);
 
   useEffect(() => {
     let current = true;
     const applied = new URLSearchParams(query);
     const number = (key: string) => applied.has(key) ? Number(applied.get(key)) : undefined;
+    const selectedDeals = applied.getAll('deal_type') as DealType[];
     setLoading(true);
     setError('');
     catalogApi.listItems({
@@ -81,6 +86,9 @@ export function CatalogPage({ onCartChanged, onRequireAuth }: {
       publisher: applied.get('publisher') ?? undefined,
       year_from: number('year_from'),
       year_to: number('year_to'),
+      region: applied.get('region') ?? undefined,
+      genre: applied.get('genre') ?? undefined,
+      deal_type: selectedDeals.length > 0 ? selectedDeals : undefined,
     }).then((result) => {
       if (current) setData(result);
     }).catch((failure) => {
@@ -100,13 +108,26 @@ export function CatalogPage({ onCartChanged, onRequireAuth }: {
     else next.delete(name);
     setDraft(next);
   };
+  const toggleDealType = (value: DealType) => {
+    const next = new URLSearchParams(draft);
+    const current = next.getAll('deal_type');
+    next.delete('deal_type');
+    const updated = current.includes(value)
+      ? current.filter((entry) => entry !== value)
+      : [...current, value];
+    updated.forEach((entry) => next.append('deal_type', entry));
+    setDraft(next);
+  };
   const submit = (event: FormEvent) => {
     event.preventDefault();
     const next = new URLSearchParams();
-    for (const [name] of [...filterFields, ['category_id'] as const]) {
+    for (const [name] of [...filterFields, ['category_id'] as const, ['region'] as const, ['genre'] as const]) {
       const input = draft.get(name) ?? '';
       const value = name === 'condition' || name === 'publisher' ? trimEditionText(input) : input.trim();
       if (value) next.set(name, value);
+    }
+    for (const dt of draft.getAll('deal_type')) {
+      next.append('deal_type', dt);
     }
     navigate(next);
     setFiltersOpen(false);
@@ -162,12 +183,56 @@ export function CatalogPage({ onCartChanged, onRequireAuth }: {
                 step={name.includes('price') ? 'any' : undefined} />
             </label>
           ))}
+          <label>Жанр
+            <input
+              type="text"
+              value={draft.get('genre') ?? ''}
+              onChange={(event) => change('genre', event.target.value)}
+              placeholder="Любой жанр"
+            />
+            <span className="text-[11px] font-normal text-muted">
+              Оставьте пустым, чтобы посмотреть все жанры
+            </span>
+          </label>
           <label>Категория
             <select value={draft.get('category_id') ?? ''} onChange={(event) => change('category_id', event.target.value)}>
               <option value="">Все категории</option>
               {categories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}
             </select>
           </label>
+          <label>Регион
+            <select value={draft.get('region') ?? ''} onChange={(event) => change('region', event.target.value)}>
+              <option value="">Любой</option>
+              {regions.map((regionName) => (
+                <option key={regionName} value={regionName}>{regionName}</option>
+              ))}
+            </select>
+            <span className="text-[11px] font-normal text-muted">
+              Показаны только те регионы, где есть книги
+            </span>
+          </label>
+          <fieldset className="m-0 rounded-xl border border-line bg-field/50 p-3">
+            <legend className="px-1 text-xs font-semibold text-ink">Опции</legend>
+            <div className="grid gap-2 pt-1">
+              {DEAL_TYPE_OPTIONS.map((option) => {
+                const checked = draft.getAll('deal_type').includes(option.value);
+                return (
+                  <label
+                    key={option.value}
+                    className="!flex !items-center !gap-2 text-xs font-medium cursor-pointer"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={() => toggleDealType(option.value)}
+                      className="!h-4 !min-h-0 !w-4 shrink-0 cursor-pointer accent-brand"
+                    />
+                    <span>{option.label}</span>
+                  </label>
+                );
+              })}
+            </div>
+          </fieldset>
           <div className="catalog-filter-actions">
             <button type="submit" className="btn btn-primary">Применить</button>
             <button type="button" className="btn btn-secondary" onClick={() => {

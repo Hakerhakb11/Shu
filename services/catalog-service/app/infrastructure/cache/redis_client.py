@@ -8,7 +8,7 @@ from typing import Any
 from redis.asyncio import Redis
 
 from app.application.interfaces import CacheServiceInterface
-from app.domain.models import Category, Item, ItemCharacteristic, ItemStatus
+from app.domain.models import Category, DealType, Item, ItemCharacteristic, ItemStatus
 
 logger = logging.getLogger(__name__)
 
@@ -31,6 +31,8 @@ class RedisCacheService(CacheServiceInterface):
             "description": item.description,
             "description_attribution": item.description_attribution,
             "price": item.price,
+            "deal_type": item.deal_type.value,
+            "region": item.region,
             "category_id": item.category_id,
             "seller_id": str(item.seller_id),
             "status": item.status.value,
@@ -84,6 +86,8 @@ class RedisCacheService(CacheServiceInterface):
             description=data["description"],
             description_attribution=data.get("description_attribution"),
             price=float(data["price"]),
+            deal_type=DealType(data.get("deal_type", DealType.SELL_ONLY.value)),
+            region=data.get("region"),
             category_id=int(data["category_id"]),
             seller_id=str(data["seller_id"]),
             status=ItemStatus(data["status"]),

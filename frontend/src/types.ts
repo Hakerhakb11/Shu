@@ -1,6 +1,12 @@
 export type Role = 'CLIENT' | 'SELLER' | 'MODERATOR' | 'COURIER' | 'ADMIN';
 export type RegisterRole = 'CLIENT' | 'SELLER';
 export type BookStatus = 'DRAFT' | 'PENDING' | 'APPROVED' | 'REJECTED' | 'BLOCKED';
+export type DealType =
+  | 'GIVEAWAY'
+  | 'EXCHANGE_PERMANENT'
+  | 'EXCHANGE_TEMPORARY'
+  | 'EXCHANGE_OR_SELL'
+  | 'SELL_ONLY';
 export type ModerationTargetStatus = 'APPROVED' | 'REJECTED' | 'BLOCKED';
 export type UnavailableReason =
   | 'DELETED'
@@ -44,6 +50,8 @@ export interface BookListItem {
   title: string;
   author: string;
   price: number;
+  deal_type?: DealType;
+  region?: string | null;
   category_id: number;
   seller_id: string;
   status: BookStatus;
@@ -52,6 +60,7 @@ export interface BookListItem {
   condition?: string | null;
   publisher?: string | null;
   year?: number | null;
+  genre?: string | null;
 }
 
 export interface BookDetail extends BookListItem {
@@ -77,6 +86,8 @@ export interface BookCreatePayload {
   author: string;
   description: string;
   price: number;
+  deal_type?: DealType;
+  region?: string | null;
   category_id: number;
   stock: number;
   image_url: string | null;
