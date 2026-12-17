@@ -5,6 +5,7 @@ import {
   LogIn,
   LogOut,
   MessageCircle,
+  Package,
   PlusCircle,
   ShieldCheck,
   ShoppingBag,
@@ -17,11 +18,20 @@ import { CartPage } from './pages/CartPage';
 import { CatalogPage } from './pages/CatalogPage';
 import { ChatPage } from './pages/ChatPage';
 import { ModerationPage } from './pages/ModerationPage';
+import { OrdersPage } from './pages/OrdersPage';
 import { ProfilePage } from './pages/ProfilePage';
 import { SellerPage } from './pages/SellerPage';
 import type { BookDetail, BookListItem } from './types';
 
-type View = 'catalog' | 'cart' | 'chat' | 'seller' | 'moderation' | 'profile' | 'auth';
+type View =
+  | 'catalog'
+  | 'cart'
+  | 'orders'
+  | 'chat'
+  | 'seller'
+  | 'moderation'
+  | 'profile'
+  | 'auth';
 
 function clearBookParamFromUrl() {
   const params = new URLSearchParams(window.location.search);
@@ -42,6 +52,31 @@ export function App() {
   const [cartQuantities, setCartQuantities] = useState<Record<number, number>>({});
   const [unreadChatCount, setUnreadChatCount] = useState(0);
   const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
+  const [returnedOrderId, setReturnedOrderId] = useState<string | null>(null);
+  const [returnedScanOrderId, setReturnedScanOrderId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!user) return;
+    const urlParams = new URLSearchParams(window.location.search);
+    const orderParam = urlParams.get('order');
+    const scanOrderParam = urlParams.get('scan_order');
+    if (!orderParam && !scanOrderParam) return;
+    if (orderParam) urlParams.delete('order');
+    if (scanOrderParam) urlParams.delete('scan_order');
+    const nextSearch = urlParams.toString();
+    window.history.replaceState(
+      null,
+      '',
+      window.location.pathname + (nextSearch ? `?${nextSearch}` : '')
+    );
+    if (scanOrderParam) {
+      setReturnedScanOrderId(scanOrderParam);
+      setView('seller');
+    } else if (orderParam) {
+      setReturnedOrderId(orderParam);
+      setView('orders');
+    }
+  }, [user]);
 
   const refreshCartCount = useCallback(async () => {
     if (!user) {
@@ -105,6 +140,14 @@ export function App() {
     [user]
   );
 
+  const handleReturnedOrderHandled = useCallback(() => {
+    setReturnedOrderId(null);
+  }, []);
+
+  const handleReturnedScanOrderHandled = useCallback(() => {
+    setReturnedScanOrderId(null);
+  }, []);
+
   const handleOpenCart = useCallback(() => {
     clearBookParamFromUrl();
     setView('cart');
@@ -138,6 +181,8 @@ export function App() {
     setCartQuantities({});
     setUnreadChatCount(0);
     setActiveConversationId(null);
+    setReturnedOrderId(null);
+    setReturnedScanOrderId(null);
     setView('catalog');
     void logout();
   };
@@ -198,6 +243,17 @@ export function App() {
                     {cartCount}
                   </span>
                 )}
+              </button>
+            )}
+
+            {user && (
+              <button
+                type="button"
+                className={navBtnClass(view === 'orders')}
+                onClick={() => setView('orders')}
+              >
+                <Package className="h-4 w-4" />
+                Заказы
               </button>
             )}
 
@@ -313,6 +369,17 @@ export function App() {
           ) : (
             <AuthPage onSuccess={(mode) => finishAuth(mode, 'cart')} />
           ))}
+        {view === 'orders' &&
+          (user ? (
+            <OrdersPage
+              returnedOrderId={returnedOrderId}
+              onReturnedOrderHandled={handleReturnedOrderHandled}
+              onCartChanged={() => handleCartChanged()}
+              onGoToCatalog={() => setView('catalog')}
+            />
+          ) : (
+            <AuthPage onSuccess={(mode) => finishAuth(mode, 'orders')} />
+          ))}
         {view === 'chat' &&
           (user ? (
             <ChatPage
@@ -326,7 +393,10 @@ export function App() {
           ))}
         {view === 'seller' &&
           (canSell ? (
-            <SellerPage />
+            <SellerPage
+              returnedScanOrderId={returnedScanOrderId}
+              onReturnedScanOrderHandled={handleReturnedScanOrderHandled}
+            />
           ) : (
             <div className="alert alert-error">
               Раздел доступен покупателям и продавцам (CLIENT / SELLER).

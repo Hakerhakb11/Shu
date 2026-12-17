@@ -12,6 +12,7 @@ services:
       CATALOG_SERVICE_URL: http://catalog:5000
       CART_SERVICE_URL: http://cart:5000
       CHAT_SERVICE_URL: http://chat:5000
+      PAYMENT_SERVICE_URL: http://payment:5000
       JWT_ROLE_CLAIM: ${JWT_ROLE_CLAIM:-role}
     volumes:
       - ${JWT_PUBLIC_KEY_PATH:-./keys/public.pem}:/keys/public.pem:ro
@@ -20,6 +21,7 @@ services:
       - catalog
       - cart
       - chat
+      - payment
   # auth────────────────────────────────────────────────────────────────────────────
   auth:
     build: services/auth-service
@@ -162,6 +164,47 @@ services:
       timeout: 5s
       retries: 10
 
+  # payment────────────────────────────────────────────────────────────────────────────
+  payment:
+    build: services/payment-service
+    container_name: shu-payment-service
+    restart: unless-stopped
+    command: ["sh", "-c", "alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port 5000"]
+    ports:
+      - "${PAYMENT_SERVICE_PORT:-8086}:5000"
+    environment:
+      PAYMENT_DB_HOST: payment-postgres
+      PAYMENT_DB_PORT: 5432
+      PAYMENT_DB_NAME: ${PAYMENT_DB_NAME:-payment_db}
+      PAYMENT_DB_USER: ${PAYMENT_DB_USER:-payment_user}
+      PAYMENT_DB_PASSWORD: ${PAYMENT_DB_PASSWORD:-payment_password}
+      CART_SERVICE_URL: http://cart:5000
+      CATALOG_SERVICE_URL: http://catalog:5000
+      YOOKASSA_SHOP_ID: ${YOOKASSA_SHOP_ID:-}
+      YOOKASSA_SECRET_KEY: ${YOOKASSA_SECRET_KEY:-}
+      YOOKASSA_TEST_ONLY: ${YOOKASSA_TEST_ONLY:-true}
+      PAYMENT_RETURN_URL: ${PAYMENT_RETURN_URL:-http://localhost:3000}
+    depends_on:
+      payment-postgres:
+        condition: service_healthy
+  payment-postgres:
+    image: postgres:18
+    container_name: shu-payment-postgres
+    restart: unless-stopped
+    ports:
+      - "${PAYMENT_DB_PORT:-5436}:5432"
+    volumes:
+      - payment_pgdata:/var/lib/postgresql
+    environment:
+      POSTGRES_DB: ${PAYMENT_DB_NAME:-payment_db}
+      POSTGRES_USER: ${PAYMENT_DB_USER:-payment_user}
+      POSTGRES_PASSWORD: ${PAYMENT_DB_PASSWORD:-payment_password}
+    healthcheck:
+      test: [ "CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}" ]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
   frontend:
     build: frontend
     container_name: shu-frontend
@@ -198,4 +241,5 @@ volumes:
   catalog_pgdata:
   cart_pgdata:
   chat_pgdata:
+  payment_pgdata:
   redis_data:

@@ -1,6 +1,14 @@
 import { useCallback, useEffect, useState } from 'react';
-import { AlertTriangle, ArrowRight, Minus, Plus, ShoppingBag, Trash2 } from 'lucide-react';
-import { ApiError, cartApi } from '../api/client';
+import {
+  AlertTriangle,
+  ArrowRight,
+  CreditCard,
+  Minus,
+  Plus,
+  ShoppingBag,
+  Trash2,
+} from 'lucide-react';
+import { ApiError, cartApi, paymentApi } from '../api/client';
 import type { CartResponse } from '../types';
 
 interface CartPageProps {
@@ -15,6 +23,7 @@ export function CartPage({ onCartChanged, onGoToCatalog }: CartPageProps) {
   const [loading, setLoading] = useState(true);
   const [busyItemId, setBusyItemId] = useState<number | null>(null);
   const [clearing, setClearing] = useState(false);
+  const [paying, setPaying] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
 
@@ -104,6 +113,28 @@ export function CartPage({ onCartChanged, onGoToCatalog }: CartPageProps) {
       setError(err instanceof ApiError ? err.message : 'Не удалось очистить корзину');
     } finally {
       setClearing(false);
+    }
+  };
+
+  const handleCheckout = async () => {
+    setPaying(true);
+    setError(null);
+    setSuccess(null);
+    try {
+      const order = await paymentApi.checkout(window.location.origin);
+      if (order.confirmation_url) {
+        window.location.assign(order.confirmation_url);
+        return;
+      }
+      await loadCart(false);
+      setSuccess('Заказ создан.');
+    } catch (err) {
+      setError(
+        err instanceof ApiError
+          ? err.message
+          : 'Не удалось создать платёж в тестовой ЮKassa'
+      );
+      setPaying(false);
     }
   };
 
@@ -272,18 +303,29 @@ export function CartPage({ onCartChanged, onGoToCatalog }: CartPageProps) {
               <div className="mt-0.5 text-2xl font-extrabold text-brand">
                 {cart.total_price.toFixed(2)} ₽
               </div>
+              {!cart.has_unavailable_items && cart.total_price <= 0 && (
+                <p className="m-0 mt-1 text-xs text-muted">
+                  Оплата через ЮKassa доступна от 0.01 ₽. Бесплатные книги можно обсудить в чате с
+                  продавцом.
+                </p>
+              )}
             </div>
             <button
               type="button"
               className="btn btn-primary min-h-12 px-6"
               disabled={
-                clearing || busyItemId !== null || !cart.items.some((item) => item.available)
+                clearing ||
+                paying ||
+                busyItemId !== null ||
+                cart.has_unavailable_items ||
+                cart.total_price <= 0 ||
+                !cart.items.some((item) => item.available)
               }
-              onClick={() => handleClearCart('Заказ оформлен (MVP), корзина очищена.')}
-              title="Оформление заказа в MVP завершается очисткой корзины"
+              onClick={() => void handleCheckout()}
+              title="Тестовая оплата заказа через ЮKassa"
             >
-              {clearing ? 'Оформление...' : 'Оформить заказ (MVP)'}
-              <ArrowRight className="h-4 w-4" />
+              <CreditCard className="h-4 w-4" />
+              {paying ? 'Переход в ЮKassa…' : 'Оплатить через ЮKassa'}
             </button>
           </div>
         </div>

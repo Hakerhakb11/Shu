@@ -8,7 +8,7 @@ import org.springframework.context.annotation.Configuration;
 
 /**
  * Маршрутизация по префиксу пути. Путь передаётся сервису без изменений:
- * в контрактах пути уже содержат префикс (/auth/..., /catalog/..., /cart/..., /chat/...).
+ * в контрактах пути уже содержат префикс (/auth/..., /catalog/..., /cart/..., /chat/..., /payments/...).
  */
 @Configuration
 public class RoutesConfig {
@@ -18,14 +18,16 @@ public class RoutesConfig {
                         @Value("${services.auth-url}") String authUrl,
                         @Value("${services.catalog-url}") String catalogUrl,
                         @Value("${services.cart-url}") String cartUrl,
-                        @Value("${services.chat-url}") String chatUrl) {
+                        @Value("${services.chat-url}") String chatUrl,
+                        @Value("${services.payment-url}") String paymentUrl) {
         String chatWsUrl = chatUrl.replaceFirst("^http", "ws");
         return builder.routes()
-                .route("auth",    r -> r.path("/auth/**").uri(authUrl))
-                .route("catalog", r -> r.path("/catalog/**").uri(catalogUrl))
-                .route("cart",    r -> r.path("/cart/**").uri(cartUrl))
-                .route("chat-ws", r -> r.path("/chat/ws").uri(chatWsUrl))
-                .route("chat",    r -> r.path("/chat/**").uri(chatUrl))
+                .route("auth",     r -> r.path("/auth/**").uri(authUrl))
+                .route("catalog",  r -> r.path("/catalog/**").uri(catalogUrl))
+                .route("cart",     r -> r.path("/cart/**").uri(cartUrl))
+                .route("chat-ws",  r -> r.path("/chat/ws").uri(chatWsUrl))
+                .route("chat",     r -> r.path("/chat/**").uri(chatUrl))
+                .route("payments", r -> r.path("/payments/**").uri(paymentUrl))
                 .build();
     }
 }

@@ -13,7 +13,7 @@ export default defineConfig({
         target: gatewayTarget,
         ws: true,
       },
-      '^/(auth|catalog|cart|chat)(/|$)': {
+      '^/(auth|catalog|cart|chat|payments)(/|$)': {
         target: gatewayTarget,
         configure(proxy) {
           proxy.on('proxyReq', (outgoing, request) => {

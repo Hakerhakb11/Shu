@@ -11,7 +11,8 @@ ENV URLS="[ \
   { \"url\": \"/contracts/catalog/openapi.yaml\", \"name\": \"Catalog Service API\" }, \
   { \"url\": \"/contracts/auth/openapi.yaml\", \"name\": \"Auth Service API\" }, \
   { \"url\": \"/contracts/cart/openapi.yaml\", \"name\": \"Cart Service API\" }, \
-  { \"url\": \"/contracts/chat/openapi.yaml\", \"name\": \"Chat Service API\" } \
+  { \"url\": \"/contracts/chat/openapi.yaml\", \"name\": \"Chat Service API\" }, \
+  { \"url\": \"/contracts/payment/openapi.yaml\", \"name\": \"Payment Service API\" } \
 ]"
 
 ENV URLS_PRIMARY_NAME="Auth Service API"

@@ -11,12 +11,15 @@ import type {
   DealType,
   LoginResponse,
   ModerationTargetStatus,
+  OrderResponse,
   PaginatedBooks,
   PublicUserProfile,
   RegisterResponse,
   RecommendationsResponse,
   RegisterRole,
   Role,
+  ScanAccessStatus,
+  ScanPlanCode,
   UpdateProfilePayload,
   UserProfile,
 } from '../types';
@@ -493,5 +496,42 @@ export const chatApi = {
 
   getUnreadCount(): Promise<{ unread_count: number }> {
     return request<{ unread_count: number }>('/chat/unread-count');
+  },
+};
+
+export const paymentApi = {
+  checkout(returnUrlBase?: string): Promise<OrderResponse> {
+    return request<OrderResponse>('/payments/checkout', {
+      method: 'POST',
+      body: JSON.stringify(returnUrlBase ? { return_url_base: returnUrlBase } : {}),
+    });
+  },
+
+  getScanAccess(): Promise<ScanAccessStatus> {
+    return request<ScanAccessStatus>('/payments/scan-access');
+  },
+
+  checkoutScanPlan(planCode: ScanPlanCode, returnUrlBase?: string): Promise<OrderResponse> {
+    return request<OrderResponse>('/payments/scan-checkout', {
+      method: 'POST',
+      body: JSON.stringify({
+        plan_code: planCode,
+        ...(returnUrlBase ? { return_url_base: returnUrlBase } : {}),
+      }),
+    });
+  },
+
+  listOrders(): Promise<OrderResponse[]> {
+    return request<OrderResponse[]>('/payments/orders');
+  },
+
+  getOrder(orderId: string): Promise<OrderResponse> {
+    return request<OrderResponse>(`/payments/orders/${orderId}`);
+  },
+
+  syncOrder(orderId: string): Promise<OrderResponse> {
+    return request<OrderResponse>(`/payments/orders/${orderId}/sync`, {
+      method: 'POST',
+    });
   },
 };
