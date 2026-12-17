@@ -40,5 +40,9 @@ Thumbs.db
 .github/copilot-instructions.md
 fastapi-clean-architecture/
 SKILL.md
+AGENTS.md
+.agents/
+.as-skill/
+.codex/
 
 *.pem

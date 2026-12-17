@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { ApiError, catalogApi } from '../api/client';
+import { belongsToField, editionFields, isEditionCharacteristic, trimEditionText } from '../editionCharacteristics';
 import { useAuth } from '../context/AuthContext';
 import type { BookDetail, BookListItem, Category } from '../types';
 
@@ -7,6 +8,8 @@ interface CharDraft {
   name: string;
   value: string;
 }
+
+const blankEdition = { condition: '', publisher: '', year: '' };
 
 export function SellerPage() {
   const { user } = useAuth();
@@ -23,6 +26,11 @@ export function SellerPage() {
   const [categoryId, setCategoryId] = useState('');
   const [imageUrl, setImageUrl] = useState('');
   const [chars, setChars] = useState<CharDraft[]>([{ name: 'Переплёт', value: 'Твёрдый' }]);
+
+  const [edition, setEdition] = useState(blankEdition);
+  const [originalEdition, setOriginalEdition] = useState(blankEdition);
+  const [originalChars, setOriginalChars] = useState<CharDraft[]>([]);
+  const [originalEditionChars, setOriginalEditionChars] = useState<CharDraft[]>([]);
 
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
@@ -56,6 +64,10 @@ export function SellerPage() {
     setPrice('');
     setStock('1');
     setImageUrl('');
+    setEdition(blankEdition);
+    setOriginalEdition(blankEdition);
+    setOriginalEditionChars([]);
+    setOriginalChars([]);
     setChars([{ name: 'Переплёт', value: 'Твёрдый' }]);
   };
 
@@ -63,11 +75,27 @@ export function SellerPage() {
     e.preventDefault();
     setError(null);
     setSuccess(null);
+    const yearText = trimEditionText(edition.year);
+    if (edition.year !== originalEdition.year && yearText && !/^[1-9][0-9]{0,3}$/.test(yearText)) {
+      setError('Укажите год от 1 до 9999 без ведущих нулей.');
+      return;
+    }
     setSubmitting(true);
 
-    const cleanChars = chars
-      .map((c) => ({ name: c.name.trim(), value: c.value.trim() }))
-      .filter((c) => c.name && c.value);
+    const cleanChars = chars.flatMap((entry) => {
+      if (originalChars.includes(entry)) return [entry];
+      const name = entry.name.trim();
+      const value = entry.value.trim();
+      return name && value ? [{ name, value }] : [];
+    });
+
+    const editionChars = editionFields.flatMap(([key, label]) => {
+      if (edition[key] === originalEdition[key]) {
+        return originalEditionChars.filter((entry) => belongsToField(entry.name, key, label));
+      }
+      const value = trimEditionText(edition[key]);
+      return value ? [{ name: label, value }] : [];
+    });
 
     const payload = {
       title: title.trim(),
@@ -77,7 +105,7 @@ export function SellerPage() {
       category_id: Number(categoryId),
       stock: Number(stock),
       image_url: imageUrl.trim() || null,
-      characteristics: cleanChars,
+      characteristics: [...cleanChars, ...editionChars],
     };
 
     try {
@@ -111,11 +139,21 @@ export function SellerPage() {
       setStock(String(detail.stock));
       setCategoryId(String(detail.category_id));
       setImageUrl(detail.image_url ?? '');
-      setChars(
-        detail.characteristics.length > 0
-          ? detail.characteristics.map((c) => ({ name: c.name, value: c.value }))
-          : [{ name: '', value: '' }]
+      const ordered = [...detail.characteristics].sort((a, b) => (a.id ?? 0) - (b.id ?? 0));
+      const rawYear = ordered.slice().reverse().find((entry) =>
+        belongsToField(entry.name, 'year', 'Год издания') && trimEditionText(entry.value),
       );
+      const activeEdition = {
+        condition: detail.condition ?? '',
+        publisher: detail.publisher ?? '',
+        year: detail.year == null ? trimEditionText(rawYear?.value ?? '') : String(detail.year),
+      };
+      setEdition(activeEdition);
+      setOriginalEdition(activeEdition);
+      setOriginalEditionChars(ordered.filter((entry) => isEditionCharacteristic(entry.name)).map(({ name, value }) => ({ name, value })));
+      const otherChars = ordered.filter((entry) => !isEditionCharacteristic(entry.name)).map(({ name, value }) => ({ name, value }));
+      setOriginalChars(otherChars);
+      setChars(otherChars);
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Не удалось открыть книгу на редактирование');
@@ -216,6 +254,16 @@ export function SellerPage() {
                 onChange={(e) => setDescription(e.target.value)}
               />
             </label>
+
+            <div className="seller-edition">
+              {editionFields.map(([key, label]) => (
+                <label key={key}>{label}
+                  <input value={edition[key]} maxLength={key === 'year' ? 4 : 255}
+                    inputMode={key === 'year' ? 'numeric' : undefined}
+                    onChange={(event) => setEdition({ ...edition, [key]: event.target.value })} />
+                </label>
+              ))}
+            </div>
 
             <div>
               <div className="inline-between">

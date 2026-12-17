@@ -4,15 +4,20 @@ import math
 from typing import Any
 
 from fastapi import APIRouter, Depends, Query, status
+from fastapi.exceptions import RequestValidationError
+from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.application.book_types import BookError
 from app.application.services import CatalogService
 from app.core.dependencies import (
     get_catalog_service,
+    get_db_session,
     require_moderator_role,
     require_seller_or_moderator,
     require_seller_role,
 )
-from app.domain.models import Item, ItemCharacteristic, ItemStatus
+from app.domain.models import CONDITION_KEYS, PUBLISHER_KEYS, Item, ItemCharacteristic, ItemStatus
+from app.infrastructure.repositories.book_repository import BookRepository
 from app.presentation.schemas import (
     BatchItemResponse,
     BatchItemsRequest,
@@ -59,12 +64,16 @@ def _to_item_response(item: Item) -> ItemResponse:
         title=item.title,
         author=item.author,
         description=item.description,
+        description_attribution=item.description_attribution,
         price=item.price,
         category_id=item.category_id,
         seller_id=str(item.seller_id),
         status=item.status.value,
         image_url=item.image_url,
         stock=item.stock,
+        condition=item.characteristic_value(CONDITION_KEYS),
+        publisher=item.characteristic_value(PUBLISHER_KEYS),
+        year=item.edition_year,
         characteristics=[
             CharacteristicResponse(id=c.id, name=c.name, value=c.value)
             for c in item.characteristics
@@ -95,6 +104,9 @@ def _to_list_item_response(item: Item) -> ItemListItemResponse:
         status=item.status.value,
         image_url=item.image_url,
         stock=item.stock,
+        condition=item.characteristic_value(CONDITION_KEYS),
+        publisher=item.characteristic_value(PUBLISHER_KEYS),
+        year=item.edition_year,
     )
 
 
@@ -116,8 +128,28 @@ async def list_items(
     min_price: float | None = Query(None, ge=0, description="Минимальная цена"),
     max_price: float | None = Query(None, ge=0, description="Максимальная цена"),
     search: str | None = Query(None, description="Полнотекстовый поиск по названию/автору"),
+    condition: str | None = Query(
+        None, max_length=255, description="Физическое состояние экземпляра"
+    ),
+    publisher: str | None = Query(
+        None, max_length=255, description="Подстрока названия издательства"
+    ),
+    year_from: int | None = Query(None, ge=1, le=9999, description="Год издания от (включительно)"),
+    year_to: int | None = Query(None, ge=1, le=9999, description="Год издания до (включительно)"),
     service: CatalogService = Depends(get_catalog_service),
 ) -> PaginatedItemListResponse:
+    if year_from is not None and year_to is not None and year_from > year_to:
+        raise RequestValidationError(
+            [
+                {
+                    "type": "value_error",
+                    "loc": ("query", "year_to"),
+                    "msg": "Верхняя граница года должна быть не меньше нижней",
+                    "input": year_to,
+                }
+            ]
+        )
+
     items, total = await service.list_public_items(
         page=page,
         size=size,
@@ -125,6 +157,10 @@ async def list_items(
         min_price=min_price,
         max_price=max_price,
         search=search,
+        condition=condition,
+        publisher=publisher,
+        year_from=year_from,
+        year_to=year_to,
     )
     pages = math.ceil(total / size) if total > 0 else 1
     return PaginatedItemListResponse(
@@ -236,15 +272,22 @@ async def create_item(
     payload: ItemCreateRequest,
     user_info: tuple[str, str] = Depends(require_seller_role),
     service: CatalogService = Depends(get_catalog_service),
+    session: AsyncSession = Depends(get_db_session),
 ) -> ItemResponse:
     user_id, role = user_info
     characteristics = [
         ItemCharacteristic(name=c.name, value=c.value) for c in payload.characteristics
     ]
+    attribution = None
+    if payload.description_source_id is not None:
+        attribution = await BookRepository(session).attribution(
+            payload.description_source_id, payload.description
+        )
     created = await service.create_item(
         title=payload.title,
         author=payload.author,
         description=payload.description,
+        description_attribution=attribution,
         price=payload.price,
         category_id=payload.category_id,
         seller_id=user_id,
@@ -267,6 +310,7 @@ async def update_item(
     payload: ItemUpdateRequest,
     user_info: tuple[str, str] = Depends(require_seller_or_moderator),
     service: CatalogService = Depends(get_catalog_service),
+    session: AsyncSession = Depends(get_db_session),
 ) -> ItemResponse:
     user_id, role = user_info
     characteristics = None
@@ -275,6 +319,13 @@ async def update_item(
             ItemCharacteristic(name=c.name, value=c.value) for c in payload.characteristics
         ]
 
+    attribution = None
+    if payload.description_source_id is not None:
+        if payload.description is None:
+            raise BookError(422, "DESCRIPTION_REQUIRED", "Передайте текст описания.")
+        attribution = await BookRepository(session).attribution(
+            payload.description_source_id, payload.description
+        )
     updated = await service.update_item(
         item_id=item_id,
         user_id=user_id,
@@ -282,6 +333,7 @@ async def update_item(
         title=payload.title,
         author=payload.author,
         description=payload.description,
+        description_attribution=attribution,
         price=payload.price,
         category_id=payload.category_id,
         characteristics=characteristics,

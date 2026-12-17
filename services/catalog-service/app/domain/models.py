@@ -1,8 +1,15 @@
 """Domain models for Catalog Service."""
 
+import re
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum
+
+CONDITION_KEYS = ("Состояние", "condition")
+PUBLISHER_KEYS = ("Издательство", "publisher")
+YEAR_KEYS = ("Год издания", "year")
+CHARACTERISTIC_WHITESPACE = " \t\r\n\f\v"
+EDITION_YEAR_PATTERN = r"[1-9][0-9]{0,3}"
 
 
 class ItemStatus(str, Enum):
@@ -72,6 +79,22 @@ class Item:
     category: Category | None = None
     created_at: datetime | None = None
     updated_at: datetime | None = None
+    description_attribution: dict | None = None
+
+    def characteristic_value(self, names: tuple[str, ...]) -> str | None:
+        candidates = [
+            entry
+            for entry in self.characteristics
+            if entry.name.strip(CHARACTERISTIC_WHITESPACE) in names
+            and entry.value.strip(CHARACTERISTIC_WHITESPACE)
+        ]
+        latest = max(candidates, key=lambda entry: entry.id or 0, default=None)
+        return latest.value.strip(CHARACTERISTIC_WHITESPACE) if latest is not None else None
+
+    @property
+    def edition_year(self) -> int | None:
+        value = self.characteristic_value(YEAR_KEYS)
+        return int(value) if value and re.fullmatch(EDITION_YEAR_PATTERN, value) else None
 
     def can_be_edited_by(self, user_id: str, role: UserRole | str) -> bool:
         """Moderators and Admins can edit any item; sellers can only edit their own items."""

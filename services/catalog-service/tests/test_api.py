@@ -347,3 +347,111 @@ async def test_batch_items_endpoint_for_cart_service(client: AsyncClient) -> Non
 
     item2_info = next(i for i in batch_items if i["id"] == item2["id"])
     assert item2_info["available"] is False  # PENDING status is not available for purchase!
+
+
+async def test_marketplace_edition_metadata_filters_and_legacy_updates(client: AsyncClient) -> None:
+    seller = {"X-User-Role": "SELLER", "X-User-Id": "seller_1"}
+    moderator = {"X-User-Role": "MODERATOR", "X-User-Id": "mod_1"}
+    category = await client.post("/catalog/categories", json={"name": "Книги", "slug": "books"})
+    category_id = category.json()["id"]
+
+    async def create(title: str, values: list[tuple[str, str]], approve: bool = True) -> int:
+        response = await client.post(
+            "/catalog/items",
+            headers=seller,
+            json={
+                "title": title,
+                "author": "Автор",
+                "description": "Рассказ о загадочных страницах",
+                "category_id": category_id,
+                "price": 100,
+                "stock": 0,
+                "characteristics": [{"name": name, "value": value} for name, value in values],
+            },
+        )
+        assert response.status_code == 201
+        item_id = response.json()["id"]
+        if approve:
+            response = await client.patch(
+                f"/catalog/items/{item_id}/status", headers=moderator, json={"status": "APPROVED"}
+            )
+            assert response.status_code == 200
+        return item_id
+
+    values = [
+        ("condition", "Старое"),
+        ("\tСостояние\n", "\r Отличное \t"),
+        ("condition", "\t \n"),
+        (" Издательство ", "Книга_%"),
+        ("publisher", "\vАзбука_%\f"),
+        ("year", "2005"),
+        ("Год издания", " \t2020 \r"),
+        ("Переплёт", "Твёрдый"),
+    ]
+    first = await create("Сказки 1", values)
+    second = await create("Сказки 2", values)
+    invalid = await create("Сказки 3", [*values, ("year", "99999999999999")])
+    missing = await create("Другая книга", [])
+    await create("Сказки на проверке", values, approve=False)
+
+    response = await client.get("/catalog/items")
+    assert [item["id"] for item in response.json()["items"]] == [missing, invalid, second, first]
+    assert response.json()["items"][0]["condition"] is None
+    assert response.json()["items"][1]["year"] is None
+
+    filters = {
+        "condition": "\vотличНОЕ\n",
+        "publisher": "\fАЗБУКА_%\t",
+        "year_from": 2020,
+        "year_to": 2020,
+        "search": "загадочных страницах",
+        "min_price": 99,
+        "max_price": 101,
+        "category_id": category_id,
+        "size": 1,
+    }
+    for page, item_id in [(1, second), (2, first)]:
+        response = await client.get("/catalog/items", params={**filters, "page": page})
+        assert response.status_code == 200
+        data = response.json()
+        assert (data["total"], data["pages"]) == (2, 2)
+        item = data["items"][0]
+        assert item["id"] == item_id
+        assert item["condition"] == "Отличное"
+        assert item["publisher"] == "Азбука_%"
+        assert item["year"] == 2020
+        assert item["stock"] == 0
+
+    for params, total in [
+        ({"publisher": "%"}, 3),
+        ({"publisher": "Книга_%"}, 0),
+        ({"condition": "Отлич"}, 0),
+        ({"condition": "старое"}, 0),
+        ({"year_from": 2020}, 2),
+        ({"year_to": 2020}, 2),
+        ({"year_to": 2019}, 0),
+    ]:
+        response = await client.get("/catalog/items", params=params)
+        assert response.json()["total"] == total
+
+    for params in [{"year_from": 2021, "year_to": 2020}, {"year_to": 0}, {"year_from": 10000}]:
+        response = await client.get("/catalog/items", params=params)
+        assert response.status_code == 422
+
+    path = f"/catalog/items/{first}"
+    response = await client.get(path)
+    assert response.json()["year"] == 2020
+    response = await client.put(path, headers=seller, json={"price": 200})
+    assert response.status_code == 200
+    assert response.json()["year"] == 2020
+    assert any(
+        characteristic["name"] == "Переплёт"
+        for characteristic in response.json()["characteristics"]
+    )
+    response = await client.put(
+        path, headers=seller, json={"characteristics": [{"name": "year", "value": "2018"}]}
+    )
+    assert response.status_code == 200
+    response = await client.get(path)
+    assert response.json()["year"] == 2018
+    assert response.json()["publisher"] is None

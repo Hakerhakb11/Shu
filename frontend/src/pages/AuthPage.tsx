@@ -4,7 +4,7 @@ import { useAuth } from '../context/AuthContext';
 import type { RegisterRole } from '../types';
 
 interface AuthPageProps {
-  onSuccess: () => void;
+  onSuccess: (mode: 'login' | 'register') => void;
 }
 
 export function AuthPage({ onSuccess }: AuthPageProps) {
@@ -26,7 +26,7 @@ export function AuthPage({ onSuccess }: AuthPageProps) {
       } else {
         await register(email.trim(), password, role);
       }
-      onSuccess();
+      onSuccess(mode);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Ошибка авторизации');
     } finally {

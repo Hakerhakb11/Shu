@@ -8,9 +8,18 @@ export default defineConfig({
   server: {
     port: 5173,
     proxy: {
-      '/auth': { target: gatewayTarget, changeOrigin: true },
-      '/catalog': { target: gatewayTarget, changeOrigin: true },
-      '/cart': { target: gatewayTarget, changeOrigin: true },
+      '^/(auth|catalog|cart)(/|$)': {
+        target: gatewayTarget,
+        configure(proxy) {
+          proxy.on('proxyReq', (outgoing, request) => {
+            const { host, origin } = request.headers;
+            const scheme = 'encrypted' in request.socket && request.socket.encrypted ? 'https' : 'http';
+            if (host && origin === `${scheme}://${host}`) {
+              outgoing.removeHeader('origin');
+            }
+          });
+        },
+      },
     },
   },
 });

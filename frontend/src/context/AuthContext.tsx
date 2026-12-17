@@ -4,12 +4,14 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react';
 import {
   authApi,
   decodeUserFromJwt,
+  getAccessToken,
   refreshAccessToken,
   setAccessToken,
   subscribeTokenChanges,
@@ -28,38 +30,40 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
-  const [savedEmail, setSavedEmail] = useState<string | undefined>(undefined);
   const [isRestoring, setIsRestoring] = useState(true);
+  const logoutFlight = useRef<Promise<void> | null>(null);
 
   useEffect(() => {
     const unsubscribe = subscribeTokenChanges((token) => {
       if (!token) {
         setUser(null);
       } else {
-        setUser((prev) => decodeUserFromJwt(token, prev?.email ?? savedEmail));
+        setUser((previous) => {
+          const next = decodeUserFromJwt(token);
+          return next && next.id === previous?.id ? { ...next, email: previous.email } : next;
+        });
       }
     });
 
-    refreshAccessToken()
-      .then((token) => {
-        if (token) {
-          setUser(decodeUserFromJwt(token));
-        }
-      })
-      .finally(() => setIsRestoring(false));
+    if (getAccessToken() === null) {
+      void refreshAccessToken().finally(() => setIsRestoring(false));
+    } else {
+      setIsRestoring(false);
+    }
 
     return unsubscribe;
-  }, [savedEmail]);
+  }, []);
 
   const login = useCallback(async (email: string, password: string) => {
+    await logoutFlight.current;
     const data = await authApi.login(email, password);
-    setSavedEmail(email);
     setAccessToken(data.accessToken);
     setUser(decodeUserFromJwt(data.accessToken, email));
   }, []);
 
   const register = useCallback(
     async (email: string, password: string, role: RegisterRole) => {
+      await logoutFlight.current;
       await authApi.register(email, password, role);
       await login(email, password);
     },
@@ -67,15 +71,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const logout = useCallback(async () => {
-    try {
-      await authApi.logout();
-    } catch {
-      // Даже если сервер вернул ошибку, очищаем клиентскую сессию
-    } finally {
-      setSavedEmail(undefined);
-      setAccessToken(null);
-      setUser(null);
-    }
+    if (logoutFlight.current) return logoutFlight.current;
+    const pending = authApi.logout().catch(() => undefined).finally(() => {
+      logoutFlight.current = null;
+    });
+    logoutFlight.current = pending;
+    setAccessToken(null);
+    await pending;
   }, []);
 
   const value = useMemo(

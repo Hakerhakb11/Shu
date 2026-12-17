@@ -49,10 +49,14 @@ export interface BookListItem {
   status: BookStatus;
   image_url: string | null;
   stock: number;
+  condition?: string | null;
+  publisher?: string | null;
+  year?: number | null;
 }
 
 export interface BookDetail extends BookListItem {
   description: string;
+  description_attribution?: { source: string; source_url: string; license: string; license_url: string; modified: boolean } | null;
   characteristics: Characteristic[];
   category: Category | null;
   created_at: string | null;
@@ -104,4 +108,8 @@ export interface CartResponse {
 export interface CartItemQuantityResponse {
   item_id: number;
   quantity: number;
+}
+
+export interface RecommendationsResponse {
+  items: BookListItem[];
 }

@@ -17,6 +17,57 @@ branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
 
+LEGACY_COLUMNS = {
+    "categories": "id name slug description",
+    "items": (
+        "id title author description price category_id seller_id status image_url "
+        "created_at updated_at"
+    ),
+    "item_characteristics": "id item_id name value",
+    "item_stocks": "id item_id quantity",
+}
+
+
+def has_legacy_catalog() -> bool:
+    if op.get_context().as_sql:
+        return False
+    inspector = sa.inspect(op.get_bind())
+    existing = inspector.get_table_names()
+    if not any(table in existing for table in LEGACY_COLUMNS):
+        return False
+    for table, expected in LEGACY_COLUMNS.items():
+        if table not in existing or {
+            column["name"] for column in inspector.get_columns(table)
+        } != set(expected.split()):
+            raise RuntimeError(f"Cannot adopt incomplete or incompatible catalog schema: {table}")
+        if inspector.get_pk_constraint(table)["constrained_columns"] != ["id"]:
+            raise RuntimeError(
+                f"Cannot adopt catalog table without its expected primary key: {table}"
+            )
+    return True
+
+
+def create_search_indexes() -> None:
+    op.execute(
+        """
+        CREATE INDEX IF NOT EXISTS idx_items_fts_gin
+        ON items
+        USING gin(to_tsvector(
+            'russian',
+            coalesce(title, '') || ' ' || coalesce(author, '')
+            || ' ' || coalesce(description, '')
+        ));
+        """
+    )
+    op.execute(
+        """
+        CREATE INDEX IF NOT EXISTS idx_items_title_trgm
+        ON items
+        USING gin(title gin_trgm_ops);
+        """
+    )
+
+
 def upgrade() -> None:
     bind = op.get_bind()
     is_postgres = bind.dialect.name == "postgresql"
@@ -24,6 +75,11 @@ def upgrade() -> None:
     # Optional: Enable pg_trgm extension on Postgres for trigram fuzzy search
     if is_postgres:
         op.execute("CREATE EXTENSION IF NOT EXISTS pg_trgm;")
+
+    if has_legacy_catalog():
+        if is_postgres:
+            create_search_indexes()
+        return
 
     # 1. Categories
     op.create_table(
@@ -69,26 +125,8 @@ def upgrade() -> None:
     op.create_index("ix_items_category_status", "items", ["category_id", "status"], unique=False)
     op.create_index("ix_items_price_status", "items", ["price", "status"], unique=False)
 
-    # GIN Full-Text Search and Trigram index on Postgres
     if is_postgres:
-        op.execute(
-            """
-            CREATE INDEX IF NOT EXISTS idx_items_fts_gin
-            ON items
-            USING gin(to_tsvector(
-                'russian',
-                coalesce(title, '') || ' ' || coalesce(author, '')
-                || ' ' || coalesce(description, '')
-            ));
-            """
-        )
-        op.execute(
-            """
-            CREATE INDEX IF NOT EXISTS idx_items_title_trgm
-            ON items
-            USING gin(title gin_trgm_ops);
-            """
-        )
+        create_search_indexes()
 
     # 3. Item Characteristics
     op.create_table(

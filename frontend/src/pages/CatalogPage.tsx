@@ -1,227 +1,205 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { ApiError, cartApi, catalogApi } from '../api/client';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { ApiError, cartApi, catalogApi, getRecommendationSession } from '../api/client';
 import { BookModal } from '../components/BookModal';
+import { Recommendations } from '../components/Recommendations';
+import { StorefrontCard } from '../components/StorefrontCard';
 import { useAuth } from '../context/AuthContext';
+import { trimEditionText } from '../editionCharacteristics';
 import type { Category, PaginatedBooks } from '../types';
 
-interface CatalogPageProps {
+const filterFields = [
+  ['search', 'Название или автор', 'search'],
+  ['condition', 'Состояние', 'text'],
+  ['publisher', 'Издательство', 'text'],
+  ['min_price', 'Цена от', 'number'],
+  ['max_price', 'Цена до', 'number'],
+  ['year_from', 'Год от', 'number'],
+  ['year_to', 'Год до', 'number'],
+] as const;
+
+export function CatalogPage({ onCartChanged, onRequireAuth }: {
   onCartChanged: () => void;
   onRequireAuth: () => void;
-}
-
-export function CatalogPage({ onCartChanged, onRequireAuth }: CatalogPageProps) {
-  const { user } = useAuth();
+}) {
+  const { user, isRestoring } = useAuth();
+  const recommendationSession = !isRestoring && user ? getRecommendationSession() : null;
+  const [recommendationRevision, setRecommendationRevision] = useState(0);
+  const refreshRecommendations = useCallback(() => setRecommendationRevision((revision) => revision + 1), []);
+  const [location, setLocation] = useState(window.location.search);
+  const [draft, setDraft] = useState(() => new URLSearchParams(location));
   const [categories, setCategories] = useState<Category[]>([]);
   const [data, setData] = useState<PaginatedBooks | null>(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [toast, setToast] = useState<string | null>(null);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [retry, setRetry] = useState(0);
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const lastTrigger = useRef<HTMLElement | null>(null);
+  const params = new URLSearchParams(location);
+  const bookId = Number(params.get('book'));
+  params.delete('book');
+  const query = params.toString();
+  const hasOpenBook = Number.isSafeInteger(bookId) && bookId > 0;
+  const isHome = (!params.has('page') || params.get('page') === '1')
+    && ![...filterFields.map(([name]) => name), 'category_id'].some((name) => params.get(name));
 
-  const [search, setSearch] = useState('');
-  const [categoryId, setCategoryId] = useState('');
-  const [minPrice, setMinPrice] = useState('');
-  const [maxPrice, setMaxPrice] = useState('');
-  const [page, setPage] = useState(1);
-
-  const [selectedBookId, setSelectedBookId] = useState<number | null>(null);
-
-  const loadBooks = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const result = await catalogApi.listItems({
-        page,
-        size: 12,
-        search: search || undefined,
-        category_id: categoryId ? Number(categoryId) : undefined,
-        min_price: minPrice ? Number(minPrice) : undefined,
-        max_price: maxPrice ? Number(maxPrice) : undefined,
-      });
-      setData(result);
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Не удалось загрузить каталог');
-    } finally {
-      setLoading(false);
+  const navigate = (next: URLSearchParams) => {
+    const search = next.size ? '?' + next.toString() : '';
+    if (search !== window.location.search) {
+      window.history.pushState(null, '', window.location.pathname + search);
+      setLocation(search);
     }
-  }, [page, search, categoryId, minPrice, maxPrice]);
+  };
 
   useEffect(() => {
-    catalogApi.listCategories().then(setCategories).catch(() => {});
+    const onPop = () => {
+      setLocation(window.location.search);
+      setDraft(new URLSearchParams(window.location.search));
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
   }, []);
 
   useEffect(() => {
-    loadBooks();
-  }, [loadBooks]);
+    catalogApi.listCategories().then(setCategories).catch(() => setCategories([]));
+  }, []);
 
-  const handleFilterSubmit = (e: FormEvent) => {
-    e.preventDefault();
-    setPage(1);
-    loadBooks();
+  useEffect(() => {
+    let current = true;
+    const applied = new URLSearchParams(query);
+    const number = (key: string) => applied.has(key) ? Number(applied.get(key)) : undefined;
+    setLoading(true);
+    setError('');
+    catalogApi.listItems({
+      page: number('page') || 1,
+      size: 12,
+      search: applied.get('search') ?? undefined,
+      category_id: number('category_id'),
+      min_price: number('min_price'),
+      max_price: number('max_price'),
+      condition: applied.get('condition') ?? undefined,
+      publisher: applied.get('publisher') ?? undefined,
+      year_from: number('year_from'),
+      year_to: number('year_to'),
+    }).then((result) => {
+      if (current) setData(result);
+    }).catch((failure) => {
+      if (current) {
+        setData(null);
+        setError(failure instanceof ApiError ? failure.message : 'Не удалось загрузить каталог');
+      }
+    }).finally(() => {
+      if (current) setLoading(false);
+    });
+    return () => { current = false; };
+  }, [query, retry]);
+
+  const change = (name: string, value: string) => {
+    const next = new URLSearchParams(draft);
+    if (value) next.set(name, value);
+    else next.delete(name);
+    setDraft(next);
   };
-
-  const handleResetFilters = () => {
-    setSearch('');
-    setCategoryId('');
-    setMinPrice('');
-    setMaxPrice('');
-    setPage(1);
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    const next = new URLSearchParams();
+    for (const [name] of [...filterFields, ['category_id'] as const]) {
+      const input = draft.get(name) ?? '';
+      const value = name === 'condition' || name === 'publisher' ? trimEditionText(input) : input.trim();
+      if (value) next.set(name, value);
+    }
+    navigate(next);
+    setFiltersOpen(false);
   };
-
-  const handleAddToCart = async (bookId: number) => {
+  const paginate = (page: number) => {
+    const next = new URLSearchParams(query);
+    next.set('page', String(page));
+    navigate(next);
+  };
+  const openBook = (id: number, trigger: HTMLElement) => {
+    lastTrigger.current = trigger;
+    const next = new URLSearchParams(query);
+    next.set('book', String(id));
+    navigate(next);
+  };
+  const closeBook = () => {
+    navigate(new URLSearchParams(query));
+    lastTrigger.current?.focus();
+  };
+  const add = async (id: number) => {
     if (!user) {
       onRequireAuth();
       return;
     }
     try {
-      await cartApi.addItem(bookId, 1);
+      await cartApi.addItem(id, 1);
       onCartChanged();
-      setToast('Книга добавлена в корзину');
-      setTimeout(() => setToast(null), 2500);
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Не удалось добавить товар в корзину');
+      setNotice('Книга добавлена в корзину');
+    } catch (failure) {
+      setNotice(failure instanceof ApiError ? failure.message : 'Не удалось добавить книгу');
     }
   };
 
   return (
-    <section>
-      <div className="page-header">
+    <section className="storefront">
+      <div className="storefront-heading">
         <h1>Каталог книг</h1>
-        {data && <span className="muted">Найдено: {data.total}</span>}
+        {data && !loading && <span className="muted" role="status">Найдено: {data.total}</span>}
       </div>
-
-      <form className="card filters-bar" onSubmit={handleFilterSubmit}>
-        <input
-          type="search"
-          placeholder="Поиск по названию или автору..."
-          value={search}
-          onChange={(e) => {
-            setSearch(e.target.value);
-            setPage(1);
-          }}
-        />
-        <select
-          value={categoryId}
-          onChange={(e) => {
-            setCategoryId(e.target.value);
-            setPage(1);
-          }}
-        >
-          <option value="">Все категории</option>
-          {categories.map((cat) => (
-            <option key={cat.id} value={cat.id}>
-              {cat.name}
-            </option>
+      {isHome && recommendationSession && (
+        <Recommendations session={recommendationSession} revision={recommendationRevision}
+          paused={hasOpenBook} onOpen={openBook} onAdd={add} />
+      )}
+      <div className="storefront-layout">
+        <button type="button" className="btn btn-secondary mobile-filters" aria-expanded={filtersOpen}
+          aria-controls="catalog-filters" onClick={() => setFiltersOpen(!filtersOpen)}>Фильтры</button>
+        <form id="catalog-filters" className={filtersOpen ? 'catalog-filters is-open' : 'catalog-filters'} onSubmit={submit}>
+          {filterFields.map(([name, label, type]) => (
+            <label key={name}>{label}
+              <input type={type} value={draft.get(name) ?? ''} onChange={(event) => change(name, event.target.value)}
+                min={type === 'number' ? (name.startsWith('year') ? 1 : 0) : undefined}
+                max={name.startsWith('year') ? 9999 : undefined}
+                step={name.includes('price') ? 'any' : undefined} />
+            </label>
           ))}
-        </select>
-        <input
-          type="number"
-          min={0}
-          placeholder="Цена от"
-          value={minPrice}
-          onChange={(e) => {
-            setMinPrice(e.target.value);
-            setPage(1);
-          }}
-        />
-        <input
-          type="number"
-          min={0}
-          placeholder="Цена до"
-          value={maxPrice}
-          onChange={(e) => {
-            setMaxPrice(e.target.value);
-            setPage(1);
-          }}
-        />
-        <button type="button" className="btn btn-secondary" onClick={handleResetFilters}>
-          Сбросить
-        </button>
-      </form>
-
-      {toast && <div className="alert alert-success">{toast}</div>}
-      {error && <div className="alert alert-error">{error}</div>}
-      {loading && <p className="muted">Загрузка книг...</p>}
-
-      {!loading && data && data.items.length === 0 && (
-        <div className="card empty-state">
-          <p>Книг по заданным фильтрам пока нет.</p>
-        </div>
-      )}
-
-      {!loading && data && data.items.length > 0 && (
-        <>
-          <div className="book-grid">
-            {data.items.map((book) => (
-              <article key={book.id} className="card book-card">
-                <div className="book-cover" onClick={() => setSelectedBookId(book.id)}>
-                  {book.image_url ? (
-                    <img src={book.image_url} alt={book.title} />
-                  ) : (
-                    <div className="cover-placeholder">Нет обложки</div>
-                  )}
-                </div>
-
-                <div className="book-body">
-                  <h3 className="book-title" onClick={() => setSelectedBookId(book.id)}>
-                    {book.title}
-                  </h3>
-                  <p className="book-author">{book.author}</p>
-                  <div className="book-meta">
-                    <span className="book-price">{book.price.toFixed(2)} ₽</span>
-                    <span className="muted">Остаток: {book.stock}</span>
-                  </div>
-                </div>
-
-                <div className="book-actions">
-                  <button
-                    className="btn btn-secondary"
-                    onClick={() => setSelectedBookId(book.id)}
-                  >
-                    Подробнее
-                  </button>
-                  <button
-                    className="btn btn-primary"
-                    disabled={book.stock <= 0}
-                    onClick={() => handleAddToCart(book.id)}
-                  >
-                    {book.stock > 0 ? 'В корзину' : 'Нет в наличии'}
-                  </button>
-                </div>
-              </article>
-            ))}
+          <label>Категория
+            <select value={draft.get('category_id') ?? ''} onChange={(event) => change('category_id', event.target.value)}>
+              <option value="">Все категории</option>
+              {categories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}
+            </select>
+          </label>
+          <div className="catalog-filter-actions">
+            <button type="submit" className="btn btn-primary">Применить</button>
+            <button type="button" className="btn btn-secondary" onClick={() => {
+              setDraft(new URLSearchParams());
+              navigate(new URLSearchParams());
+            }}>Сбросить</button>
           </div>
-
-          {data.pages > 1 && (
-            <div className="pagination">
-              <button
-                className="btn btn-secondary"
-                disabled={page <= 1}
-                onClick={() => setPage((p) => p - 1)}
-              >
-                Назад
-              </button>
-              <span>
-                Страница {data.page} из {data.pages}
-              </span>
-              <button
-                className="btn btn-secondary"
-                disabled={page >= data.pages}
-                onClick={() => setPage((p) => p + 1)}
-              >
-                Вперёд
-              </button>
-            </div>
+        </form>
+        <div className="catalog-results" aria-busy={loading}>
+          {notice && <p role="status">{notice}</p>}
+          {loading && <p role="status">Загрузка книг…</p>}
+          {error && <div role="alert">{error} <button type="button" onClick={() => setRetry(retry + 1)}>Повторить</button></div>}
+          {!loading && data?.items.length === 0 && <p>Книг по заданным фильтрам пока нет.</p>}
+          {!loading && !!data?.items.length && (
+            <>
+              <div className="book-grid">
+                {data.items.map((book) => (
+                  <StorefrontCard key={book.id} book={book} onOpen={openBook} onAdd={add} />
+                ))}
+              </div>
+              {data.pages > 1 && <nav className="pagination" aria-label="Страницы каталога">
+                <button className="btn btn-secondary" disabled={data.page <= 1} onClick={() => paginate(data.page - 1)}>Назад</button>
+                <span>Страница {data.page} из {data.pages}</span>
+                <button className="btn btn-secondary" disabled={data.page >= data.pages} onClick={() => paginate(data.page + 1)}>Вперёд</button>
+              </nav>}
+            </>
           )}
-        </>
-      )}
-
-      {selectedBookId !== null && (
-        <BookModal
-          bookId={selectedBookId}
-          onClose={() => setSelectedBookId(null)}
-          onAddToCart={handleAddToCart}
-          canAddToCart={Boolean(user)}
-        />
+        </div>
+      </div>
+      {hasOpenBook && (
+        <BookModal key={bookId} bookId={bookId} onClose={closeBook} onAddToCart={add} canAddToCart={Boolean(user)}
+          recommendationSession={recommendationSession} isRestoringSession={isRestoring} onViewRecorded={refreshRecommendations} />
       )}
     </section>
   );
