@@ -252,9 +252,11 @@ export function App() {
               <span className="text-sm text-muted">Проверка сессии...</span>
             ) : user ? (
               <>
-                <span className="inline-flex items-center rounded-lg bg-brand-soft px-2.5 py-1 text-xs font-semibold text-brand">
-                  {user.role}
-                </span>
+                {canModerate && (
+                  <span className="inline-flex items-center rounded-lg bg-brand-soft px-2.5 py-1 text-xs font-semibold text-brand">
+                    {user.role}
+                  </span>
+                )}
                 <button
                   type="button"
                   className="btn btn-secondary btn-sm"
