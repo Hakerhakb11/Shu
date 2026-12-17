@@ -43,14 +43,14 @@ export function SellerPage() {
         catalogApi.listItems({ page: 1, size: 100 }),
       ]);
       setCategories(cats);
-      if (!categoryId && cats.length > 0) {
-        setCategoryId(String(cats[0].id));
+      if (cats.length > 0) {
+        setCategoryId((prev) => prev || String(cats[0].id));
       }
       setPublishedBooks(page.items.filter((item) => item.seller_id === user?.id));
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Не удалось загрузить данные продавца');
     }
-  }, [categoryId, user?.id]);
+  }, [user?.id]);
 
   useEffect(() => {
     loadData();

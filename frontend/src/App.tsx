@@ -32,6 +32,19 @@ export function App() {
     refreshCartCount();
   }, [refreshCartCount]);
 
+  const handleCartChanged = useCallback(
+    (nextCount?: number) => {
+      if (typeof nextCount === 'number') {
+        setCartCount(nextCount);
+        return;
+      }
+      void refreshCartCount();
+    },
+    [refreshCartCount]
+  );
+
+  const canModerate = user?.role === 'MODERATOR' || user?.role === 'ADMIN';
+
   const handleLogout = () => {
     setCartCount(0);
     setView('catalog');
@@ -81,7 +94,7 @@ export function App() {
               </button>
             )}
 
-            {user?.role === 'MODERATOR' && (
+            {canModerate && (
               <button
                 className={`nav-btn ${view === 'moderation' ? 'active' : ''}`}
                 onClick={() => setView('moderation')}
@@ -113,14 +126,14 @@ export function App() {
       <main className="container main-content">
         {view === 'catalog' && (
           <CatalogPage
-            onCartChanged={refreshCartCount}
+            onCartChanged={handleCartChanged}
             onRequireAuth={() => setView('auth')}
           />
         )}
         {view === 'cart' &&
           (user ? (
             <CartPage
-              onCartChanged={refreshCartCount}
+              onCartChanged={handleCartChanged}
               onGoToCatalog={() => setView('catalog')}
             />
           ) : (
@@ -133,10 +146,12 @@ export function App() {
             <div className="alert alert-error">Раздел доступен только продавцам (SELLER).</div>
           ))}
         {view === 'moderation' &&
-          (user?.role === 'MODERATOR' ? (
+          (canModerate ? (
             <ModerationPage />
           ) : (
-            <div className="alert alert-error">Раздел доступен только модераторам (MODERATOR).</div>
+            <div className="alert alert-error">
+              Раздел доступен только модераторам (MODERATOR / ADMIN).
+            </div>
           ))}
         {view === 'auth' && <AuthPage onSuccess={(mode) => finishAuth(mode, 'catalog')} />}
       </main>

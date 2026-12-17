@@ -23,6 +23,10 @@ export function ModerationPage() {
         catalogApi.listModerationItems(page, 20),
         catalogApi.listCategories(),
       ]);
+      if (res.items.length === 0 && page > 1 && res.pages < page) {
+        setPage(Math.max(1, res.pages));
+        return;
+      }
       setData(res);
       setCategories(cats);
     } catch (err) {
