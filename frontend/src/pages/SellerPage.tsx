@@ -1,6 +1,16 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
-import { Camera, Pencil, Plus, Sparkles, Trash2, X } from 'lucide-react';
-import { ApiError, catalogApi } from '../api/client';
+import {
+  Camera,
+  CheckCircle2,
+  CreditCard,
+  Lock,
+  Pencil,
+  Plus,
+  Sparkles,
+  Trash2,
+  X,
+} from 'lucide-react';
+import { ApiError, catalogApi, paymentApi } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { DEAL_TYPE_OPTIONS, isZeroPriceDeal, POPULAR_REGIONS } from '../dealTypes';
 import {
@@ -9,7 +19,14 @@ import {
   isEditionCharacteristic,
   trimEditionText,
 } from '../editionCharacteristics';
-import type { BookDetail, BookListItem, Category, DealType } from '../types';
+import type {
+  BookDetail,
+  BookListItem,
+  Category,
+  DealType,
+  ScanAccessStatus,
+  ScanPlanCode,
+} from '../types';
 
 interface CharDraft {
   name: string;
@@ -19,7 +36,15 @@ interface CharDraft {
 const blankEdition = { condition: '', publisher: '', year: '' };
 const CONDITION_PRESETS = ['Новое', 'Отличное', 'Хорошее', 'Б/у'] as const;
 
-export function SellerPage() {
+interface SellerPageProps {
+  returnedScanOrderId?: string | null;
+  onReturnedScanOrderHandled?: () => void;
+}
+
+export function SellerPage({
+  returnedScanOrderId = null,
+  onReturnedScanOrderHandled,
+}: SellerPageProps) {
   const { user, becomeSeller } = useAuth();
   const [categories, setCategories] = useState<Category[]>([]);
   const [publishedBooks, setPublishedBooks] = useState<BookListItem[]>([]);
@@ -55,6 +80,12 @@ export function SellerPage() {
   const [photos, setPhotos] = useState<File[]>([]);
   const [scanning, setScanning] = useState(false);
   const [scanMessage, setScanMessage] = useState('');
+  const [scanAccess, setScanAccess] = useState<ScanAccessStatus | null>(null);
+  const [purchasingPlan, setPurchasingPlan] = useState<ScanPlanCode | null>(null);
+  const [scanBanner, setScanBanner] = useState<{
+    kind: 'success' | 'warning' | 'error';
+    text: string;
+  } | null>(null);
   const [descriptionSourceId, setDescriptionSourceId] = useState<number>();
   const scanRequest = useRef<AbortController | null>(null);
   const scanKey = useRef('');
@@ -97,6 +128,86 @@ export function SellerPage() {
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  const loadScanAccess = useCallback(async () => {
+    try {
+      const status = await paymentApi.getScanAccess();
+      setScanAccess(status);
+    } catch {
+      // Сервис оплаты может быть отключён в изолированных тестах
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadScanAccess();
+  }, [loadScanAccess]);
+
+  useEffect(() => {
+    if (!returnedScanOrderId) return;
+    let active = true;
+    void paymentApi
+      .syncOrder(returnedScanOrderId)
+      .then(async (order) => {
+        if (!active) return;
+        await loadScanAccess();
+        if (!active) return;
+        if (order.status === 'PAID') {
+          setScanBanner({
+            kind: 'success',
+            text: 'Оплата прошла успешно! Вам доступна генерация по фото.',
+          });
+        } else if (order.status === 'CANCELED') {
+          setScanBanner({
+            kind: 'error',
+            text: 'Платёж отменён. Генерация по фото пока не активирована.',
+          });
+        } else {
+          setScanBanner({
+            kind: 'warning',
+            text: 'Платёж ещё обрабатывается ЮKassa. Проверьте статус в разделе «Заказы».',
+          });
+        }
+      })
+      .catch((failure) => {
+        if (!active) return;
+        setScanBanner({
+          kind: 'error',
+          text:
+            failure instanceof ApiError
+              ? failure.message
+              : 'Не удалось подтвердить оплату генерации',
+        });
+      })
+      .finally(() => {
+        onReturnedScanOrderHandled?.();
+      });
+    return () => {
+      active = false;
+    };
+  }, [returnedScanOrderId, loadScanAccess, onReturnedScanOrderHandled]);
+
+  const handleBuyScanPlan = async (planCode: ScanPlanCode) => {
+    setPurchasingPlan(planCode);
+    setScanBanner(null);
+    setScanMessage('');
+    try {
+      const order = await paymentApi.checkoutScanPlan(planCode, window.location.origin);
+      if (order.confirmation_url) {
+        window.location.assign(order.confirmation_url);
+        return;
+      }
+      await loadScanAccess();
+    } catch (failure) {
+      setScanBanner({
+        kind: 'error',
+        text:
+          failure instanceof ApiError
+            ? failure.message
+            : 'Не удалось создать платёж в тестовой ЮKassa',
+      });
+      setPurchasingPlan(null);
+    }
+  };
 
   useEffect(() => () => scanRequest.current?.abort(), []);
 
@@ -142,6 +253,9 @@ export function SellerPage() {
     setScanning(true);
     setScanMessage('');
     try {
+      if (user?.role === 'CLIENT') {
+        await becomeSeller();
+      }
       const response = await catalogApi.suggestFromPhotos(
         photos,
         scanKey.current,
@@ -171,6 +285,7 @@ export function SellerPage() {
         }
       }
       setScanMessage(response.hint ?? 'Проверьте заполненные поля перед сохранением.');
+      void loadScanAccess();
     } catch (err) {
       if (controller.signal.aborted) return;
       if (err instanceof ApiError && err.status !== 409) scanKey.current = '';
@@ -383,6 +498,67 @@ export function SellerPage() {
                 </div>
               </div>
 
+              {scanBanner && (
+                <div
+                  role="status"
+                  className={`alert ${
+                    scanBanner.kind === 'success'
+                      ? 'alert-success'
+                      : scanBanner.kind === 'error'
+                        ? 'alert-error'
+                        : 'alert-warning'
+                  }`}
+                >
+                  {scanBanner.text}
+                </div>
+              )}
+
+              {scanAccess?.has_access ? (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-brand/25 bg-brand-soft px-3.5 py-2.5 text-xs text-brand">
+                  <span className="inline-flex items-center gap-2 font-bold">
+                    <CheckCircle2 className="h-4 w-4 shrink-0" />
+                    Вам доступна генерация
+                  </span>
+                  <span className="font-medium">
+                    {scanAccess.has_monthly_subscription && scanAccess.subscription_expires_at
+                      ? `Подписка до ${new Date(scanAccess.subscription_expires_at).toLocaleDateString('ru-RU')} · осталось: ${scanAccess.total_remaining}`
+                      : `Доступно генераций: ${scanAccess.total_remaining}`}
+                  </span>
+                </div>
+              ) : (
+                scanAccess && (
+                  <div className="space-y-2.5 rounded-xl border border-line bg-surface p-3.5">
+                    <div className="flex items-center gap-2 text-xs font-semibold text-ink">
+                      <Lock className="h-4 w-4 shrink-0 text-muted" />
+                      <span>
+                        Распознавание по фото — платная функция. Оплатите пакет из 20 генераций или
+                        подписку на месяц через ЮKassa:
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {scanAccess.plans.map((plan) => (
+                        <button
+                          key={plan.code}
+                          type="button"
+                          className={`btn btn-sm ${
+                            plan.code === 'SCAN_MONTH' ? 'btn-primary' : 'btn-secondary'
+                          }`}
+                          disabled={purchasingPlan !== null || scanning}
+                          onClick={() => void handleBuyScanPlan(plan.code)}
+                        >
+                          <CreditCard className="h-4 w-4" />
+                          {purchasingPlan === plan.code
+                            ? 'Переход в ЮKassa…'
+                            : plan.code === 'SCAN_SINGLE'
+                              ? `Купить ${plan.uses} генераций — ${plan.price.toFixed(0)} ₽`
+                              : `Купить месяц генераций — ${plan.price.toFixed(0)} ₽`}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )
+              )}
+
               <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
                 <div className="flex-1 space-y-1.5">
                   <label htmlFor="seller-photos" className="block text-sm font-semibold text-ink">
@@ -407,7 +583,12 @@ export function SellerPage() {
                   type="button"
                   className="btn btn-secondary shrink-0 min-h-11"
                   onClick={recognizePhotos}
-                  disabled={!photos.length || scanning || submitting}
+                  disabled={
+                    !photos.length ||
+                    scanning ||
+                    submitting ||
+                    (scanAccess !== null && !scanAccess.has_access)
+                  }
                 >
                   <Sparkles className="h-4 w-4" />
                   {scanning ? 'Распознаём книгу…' : 'Распознать по фото'}

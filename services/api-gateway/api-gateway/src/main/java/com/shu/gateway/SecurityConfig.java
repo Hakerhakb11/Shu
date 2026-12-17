@@ -31,8 +31,11 @@ public class SecurityConfig {
                         .pathMatchers("/actuator/health/**").permitAll()
                         // auth-service сам работает с токенами (login, refresh, logout)
                         .pathMatchers("/auth/**").permitAll()
-                        // только для cart-service, снаружи недоступно
+                        // только для cart-service и payment-service, снаружи недоступно
                         .pathMatchers(HttpMethod.POST, "/catalog/items/batch").denyAll()
+                        .pathMatchers("/catalog/internal/**").denyAll()
+                        // webhook от ЮKassa (без пользовательского JWT)
+                        .pathMatchers(HttpMethod.POST, "/payments/webhook").permitAll()
                         // публичное чтение каталога
                         .pathMatchers(HttpMethod.GET,
                                 "/catalog/items", "/catalog/items/*", "/catalog/categories", "/catalog/regions").permitAll()

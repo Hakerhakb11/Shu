@@ -8,8 +8,8 @@ from typing import Annotated
 
 import httpx
 from fastapi import APIRouter, Depends, Header, Query, Request
-from pydantic import BaseModel, ValidationError
-from sqlalchemy import text
+from pydantic import BaseModel, Field, ValidationError
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile
@@ -30,6 +30,7 @@ from app.application.book_types import (
 from app.core.config import settings
 from app.core.dependencies import get_db_session, require_moderator_role, require_seller_role
 from app.infrastructure.book_vision import FORMATS, GeminiBookVision, sanitize_image
+from app.infrastructure.db.models import ScanGrantModel
 from app.infrastructure.repositories.book_repository import BookRepository
 from app.infrastructure.repositories.scan_access import ScanAccess
 from app.presentation.schemas import ErrorResponse
@@ -53,6 +54,21 @@ RETAKE = "Сфотографируйте одну книгу и добавьте
 class ScanAllowance(BaseModel):
     remaining: int
     expires_at: datetime | None
+
+
+class InternalScanGrantRequest(BaseModel):
+    seller_id: str = Field(..., min_length=1, max_length=100)
+    reference: str = Field(..., min_length=1, max_length=100)
+    capacity: int = Field(..., ge=1)
+    expires_at: datetime | None = None
+
+
+class InternalScanGrantResponse(BaseModel):
+    seller_id: str
+    reference: str
+    capacity: int
+    expires_at: datetime | None
+    created: bool
 
 
 @router.get("/book-descriptions/authors")
@@ -235,6 +251,51 @@ async def usage(seller: Seller, session: Session) -> list[ScanAllowance]:
         ScanAllowance(remaining=remaining, expires_at=grant.expires_at)
         for grant, remaining in await ScanAccess(session).usage(seller[0])
     ]
+
+
+@router.get("/internal/scan-grants/{seller_id}", include_in_schema=False)
+async def internal_scan_usage(seller_id: str, session: Session) -> list[ScanAllowance]:
+    """Internal endpoint for payment-service to inspect seller scan allowances."""
+    return [
+        ScanAllowance(remaining=remaining, expires_at=grant.expires_at)
+        for grant, remaining in await ScanAccess(session).usage(seller_id)
+    ]
+
+
+@router.post("/internal/scan-grants", include_in_schema=False)
+async def internal_issue_scan_grant(
+    payload: InternalScanGrantRequest,
+    session: Session,
+) -> InternalScanGrantResponse:
+    """Internal idempotent endpoint for payment-service to issue scan grants."""
+    existing = await session.scalar(
+        select(ScanGrantModel).where(ScanGrantModel.reference == payload.reference)
+    )
+    if existing is not None:
+        return InternalScanGrantResponse(
+            seller_id=existing.seller_id,
+            reference=existing.reference,
+            capacity=existing.capacity,
+            expires_at=existing.expires_at,
+            created=False,
+        )
+
+    grant = ScanGrantModel(
+        seller_id=payload.seller_id,
+        reference=payload.reference,
+        capacity=payload.capacity,
+        expires_at=payload.expires_at,
+    )
+    session.add(grant)
+    await session.commit()
+    await session.refresh(grant)
+    return InternalScanGrantResponse(
+        seller_id=grant.seller_id,
+        reference=grant.reference,
+        capacity=grant.capacity,
+        expires_at=grant.expires_at,
+        created=True,
+    )
 
 
 async def recognize(

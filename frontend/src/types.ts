@@ -188,3 +188,51 @@ export type ChatWsEvent =
       updated: number;
     }
   | { type: 'error'; error_code?: string; detail?: string };
+
+export type OrderStatus = 'PENDING_PAYMENT' | 'PAID' | 'CANCELED';
+export type ScanPlanCode = 'SCAN_SINGLE' | 'SCAN_MONTH';
+
+export interface ScanPlan {
+  code: ScanPlanCode;
+  title: string;
+  price: number;
+  uses: number;
+  duration_days: number | null;
+}
+
+export interface ScanAccessStatus {
+  has_access: boolean;
+  total_remaining: number;
+  has_monthly_subscription: boolean;
+  subscription_expires_at: string | null;
+  plans: ScanPlan[];
+}
+
+export interface OrderItem {
+  id: string;
+  item_id: number;
+  title: string;
+  author: string | null;
+  image_url: string | null;
+  unit_price: number;
+  quantity: number;
+  line_total: number;
+}
+
+export interface OrderResponse {
+  id: string;
+  user_id: string;
+  order_type?: 'CART' | 'SCAN_ACCESS';
+  plan_code?: ScanPlanCode | null;
+  status: OrderStatus;
+  total_amount: number;
+  currency: string;
+  provider: string;
+  provider_payment_id: string | null;
+  confirmation_url: string | null;
+  cancellation_reason: string | null;
+  paid_at: string | null;
+  created_at: string;
+  updated_at: string;
+  items: OrderItem[];
+}
