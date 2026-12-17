@@ -18,11 +18,13 @@ import type {
 export class ApiError extends Error {
   status: number;
   errorCode?: string;
+  availableStock?: number;
 
-  constructor(message: string, status: number, errorCode?: string) {
+  constructor(message: string, status: number, errorCode?: string, availableStock?: number) {
     super(message);
     this.status = status;
     this.errorCode = errorCode;
+    this.availableStock = availableStock;
   }
 }
 
@@ -80,19 +82,23 @@ export function decodeUserFromJwt(token: string, email?: string): AuthUser | nul
   }
 }
 
-async function parseErrorMessage(response: Response): Promise<{ message: string; code?: string }> {
+async function parseErrorMessage(
+  response: Response
+): Promise<{ message: string; code?: string; availableStock?: number }> {
   try {
     const data = await response.json();
+    const availableStock =
+      typeof data?.available_stock === 'number' ? data.available_stock : undefined;
     if (typeof data?.detail === 'string') {
-      return { message: data.detail, code: data.error_code };
+      return { message: data.detail, code: data.error_code, availableStock };
     }
     if (Array.isArray(data?.detail) && data.detail.length > 0) {
       const first = data.detail[0];
       const field = Array.isArray(first?.loc) ? first.loc.join('.') : '';
-      return { message: field ? `${field}: ${first.msg}` : String(first.msg) };
+      return { message: field ? `${field}: ${first.msg}` : String(first.msg), availableStock };
     }
     if (typeof data?.message === 'string') {
-      return { message: data.message, code: data.code || data.error_code };
+      return { message: data.message, code: data.code || data.error_code, availableStock };
     }
   } catch {
     // Тело ответа не является JSON
@@ -191,8 +197,8 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
 
   checkSession();
   if (!response.ok) {
-    const { message, code } = await parseErrorMessage(response);
-    throw new ApiError(message, response.status, code);
+    const { message, code, availableStock } = await parseErrorMessage(response);
+    throw new ApiError(message, response.status, code, availableStock);
   }
 
   if (response.status === 204) {

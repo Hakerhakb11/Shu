@@ -1,6 +1,6 @@
 export type Role = 'CLIENT' | 'SELLER' | 'MODERATOR' | 'COURIER' | 'ADMIN';
 export type RegisterRole = 'CLIENT' | 'SELLER';
-export type BookStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'BLOCKED';
+export type BookStatus = 'DRAFT' | 'PENDING' | 'APPROVED' | 'REJECTED' | 'BLOCKED';
 export type ModerationTargetStatus = 'APPROVED' | 'REJECTED' | 'BLOCKED';
 export type UnavailableReason =
   | 'DELETED'
