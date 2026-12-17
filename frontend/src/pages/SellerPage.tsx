@@ -262,23 +262,43 @@ export function SellerPage({
         controller.signal
       );
       if (response.result) {
-        const { book, description: recognized, description_id: sourceId } = response.result;
+        const {
+          book,
+          description: recognized,
+          description_id: sourceId,
+          cover_image_url: coverUrl,
+        } = response.result;
         if (book.title) setTitle(book.title);
         if (book.author) setAuthor(book.author);
+        if (coverUrl) setImageUrl(coverUrl);
         setEdition((current) => ({
           condition: current.condition,
           publisher: book.publisher ?? current.publisher,
           year: book.year == null ? current.year : String(book.year),
         }));
         setChars((current) => {
-          const next = current.filter((entry) => !['ISBN', 'Страниц'].includes(entry.name));
+          const replaced = new Set(['ISBN', 'Страниц']);
+          if (book.binding) replaced.add('Переплёт');
+          if (book.genres?.length) replaced.add('Жанр');
+          const next = current.filter((entry) => !replaced.has(entry.name));
           if (book.isbn) next.push({ name: 'ISBN', value: book.isbn });
           if (book.pages) next.push({ name: 'Страниц', value: String(book.pages) });
-          if (book.binding && !next.some((entry) => entry.name === 'Переплёт')) {
-            next.push({ name: 'Переплёт', value: book.binding });
-          }
+          if (book.binding) next.push({ name: 'Переплёт', value: book.binding });
+          if (book.genres?.length) next.push({ name: 'Жанр', value: book.genres[0] });
           return next;
         });
+        if (editingId === null && book.genres?.length && categories.length > 0) {
+          const normalizedGenres = book.genres.map((g) => g.toLocaleLowerCase('ru'));
+          const matchedCategory = categories.find((cat) => {
+            const catName = cat.name.toLocaleLowerCase('ru');
+            return normalizedGenres.some(
+              (g) => catName.includes(g) || g.includes(catName)
+            );
+          });
+          if (matchedCategory) {
+            setCategoryId(String(matchedCategory.id));
+          }
+        }
         if (recognized) {
           setDescription(recognized);
           setDescriptionSourceId(sourceId ?? undefined);
@@ -1050,13 +1070,14 @@ export function SellerPage({
                     </label>
                     <input
                       id="seller-image"
-                      type="url"
+                      type="text"
                       value={imageUrl}
                       onChange={(e) => setImageUrl(e.target.value)}
                       placeholder="https://example.com/cover.jpg"
                     />
                     <p className="text-xs text-muted">
-                      Вставьте прямую ссылку на изображение — превью появится слева.
+                      Заполняется автоматически при распознавании по фото, либо вставьте прямую
+                      ссылку на изображение.
                     </p>
                   </div>
                 </div>

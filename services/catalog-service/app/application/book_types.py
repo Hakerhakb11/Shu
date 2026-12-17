@@ -115,6 +115,7 @@ class BookCandidate(BaseModel):
 class BookResult(BookCandidate):
     description: str | None = None
     description_id: int | None = None
+    cover_image_url: str | None = None
     attribution: DescriptionAttribution | None = None
 
 

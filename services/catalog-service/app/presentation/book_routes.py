@@ -5,9 +5,10 @@ import hashlib
 import html
 from datetime import datetime
 from typing import Annotated
+from uuid import uuid4
 
 import httpx
-from fastapi import APIRouter, Depends, Header, Query, Request
+from fastapi import APIRouter, Depends, Header, Query, Request, Response
 from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -29,8 +30,13 @@ from app.application.book_types import (
 )
 from app.core.config import settings
 from app.core.dependencies import get_db_session, require_moderator_role, require_seller_role
-from app.infrastructure.book_vision import FORMATS, GeminiBookVision, sanitize_image
-from app.infrastructure.db.models import ScanGrantModel
+from app.infrastructure.book_vision import (
+    FORMATS,
+    GeminiBookVision,
+    make_cover_thumbnail,
+    sanitize_image,
+)
+from app.infrastructure.db.models import ScanGrantModel, UploadedImageModel
 from app.infrastructure.repositories.book_repository import BookRepository
 from app.infrastructure.repositories.scan_access import ScanAccess
 from app.presentation.schemas import ErrorResponse
@@ -84,7 +90,8 @@ async def authors(
                 OR metadata_json ->> 'author' ILIKE '%' || CAST(:query AS TEXT) || '%'
               )
             ORDER BY name LIMIT 100
-        """), {"query": query.strip() if query else None}
+        """),
+        {"query": query.strip() if query else None},
     )
     return [html.unescape(row[0]).strip() for row in result if row[0]]
 
@@ -100,7 +107,8 @@ async def titles(
               AND CAST(:query AS TEXT) IS NOT NULL
               AND metadata_json ->> 'title' ILIKE '%' || CAST(:query AS TEXT) || '%'
             ORDER BY title LIMIT 50
-        """), {"query": query.strip() if query else None}
+        """),
+        {"query": query.strip() if query else None},
     )
     return [row[0] for row in result]
 
@@ -324,7 +332,11 @@ async def recognize(
     finally:
         await session.rollback()
     if existing is not None:
-        metadata = existing.book.model_dump(exclude_none=True)
+        metadata = {
+            key: value
+            for key, value in existing.book.model_dump(exclude_none=True).items()
+            if value != []
+        }
         book = book.model_copy(update=metadata)
     if not book.title or not book.author:
         return Suggestion(status="needs_more_info", hint=RETAKE)
@@ -333,7 +345,7 @@ async def recognize(
     if existing is None and not local_match and not await external_match(book):
         return Suggestion(status="needs_more_info", hint=RETAKE)
     try:
-        async with asyncio.timeout(12):
+        async with asyncio.timeout(30):
             description = await vision.annotate(book, facts)
     except (BookError, TimeoutError):
         description = None
@@ -373,6 +385,19 @@ async def external_match(book: BookMetadata) -> bool:
             and any(normalize(name) == author for name in item.get("author_name", []))
         )
         for item in documents
+    )
+
+
+@router.get("/images/{image_id}", include_in_schema=False)
+async def get_uploaded_image(image_id: str, session: Session) -> Response:
+    """Serve stored book cover image uploaded during photo recognition."""
+    row = await session.get(UploadedImageModel, image_id)
+    if row is None:
+        raise BookError(404, "IMAGE_NOT_FOUND", "Изображение не найдено.")
+    return Response(
+        content=row.data,
+        media_type=row.content_type,
+        headers={"Cache-Control": "public, max-age=86400"},
     )
 
 
@@ -427,6 +452,17 @@ async def suggest(
     except BookError as exc:
         error = exc
     else:
+        if result.status in ("library", "generated") and result.result is not None and uploads:
+            thumb = await run_in_threadpool(make_cover_thumbnail, uploads[0][0], uploads[0][1])
+            image_id = uuid4().hex
+            session.add(
+                UploadedImageModel(
+                    id=image_id,
+                    content_type="image/jpeg",
+                    data=thumb,
+                )
+            )
+            result.result.cover_image_url = f"/catalog/images/{image_id}"
         await access.finish(
             lease,
             {"response": result.model_dump(mode="json")},
