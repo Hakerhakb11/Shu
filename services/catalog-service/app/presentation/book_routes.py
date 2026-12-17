@@ -7,6 +7,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Header, Query, Request
 from pydantic import BaseModel, ValidationError
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile
@@ -24,7 +25,7 @@ from app.application.book_types import (
 )
 from app.core.config import settings
 from app.core.dependencies import get_db_session, require_moderator_role, require_seller_role
-from app.infrastructure.book_vision import FORMATS, OpenAIBookVision, sanitize_image
+from app.infrastructure.book_vision import FORMATS, GeminiBookVision, sanitize_image
 from app.infrastructure.repositories.book_repository import BookRepository
 from app.infrastructure.repositories.scan_access import ScanAccess
 from app.presentation.schemas import ErrorResponse
@@ -50,13 +51,38 @@ class ScanAllowance(BaseModel):
     expires_at: datetime | None
 
 
+@router.get("/book-descriptions/authors")
+async def authors(
+    session: Session, query: Annotated[str | None, Query(max_length=255)] = None
+) -> list[str]:
+    result = await session.execute(
+        text("""
+            SELECT name FROM book_authors
+            WHERE (CAST(:query AS TEXT) IS NULL OR name ILIKE '%' || CAST(:query AS TEXT) || '%')
+            ORDER BY name LIMIT 100
+        """), {"query": query.strip() if query else None}
+    )
+    return [row[0] for row in result]
+
+
+@router.get("/book-descriptions/genres")
+async def genres(session: Session) -> list[str]:
+    result = await session.execute(text("""
+        SELECT DISTINCT value
+        FROM book_editions, jsonb_array_elements_text(metadata_json::jsonb -> 'genres') AS value
+        WHERE value <> ''
+        ORDER BY value LIMIT 500
+    """))
+    return [row[0] for row in result]
+
+
 class UploadTooLarge(MultiPartException):
     pass
 
 
-def get_book_vision() -> OpenAIBookVision:
-    key = settings.OPENAI_API_KEY
-    return OpenAIBookVision(key.get_secret_value() if key else None, settings.OPENAI_BOOK_MODEL)
+def get_book_vision() -> GeminiBookVision:
+    key = settings.GEMINI_API_KEY
+    return GeminiBookVision(key.get_secret_value() if key else None, settings.GEMINI_BOOK_MODEL)
 
 
 async def photos(request: Request) -> tuple[list[tuple[str, bytes]], str]:
@@ -186,7 +212,7 @@ async def usage(seller: Seller, session: Session) -> list[ScanAllowance]:
 
 
 async def recognize(
-    vision: OpenAIBookVision, session: AsyncSession, images: list[bytes]
+    vision: GeminiBookVision, session: AsyncSession, images: list[bytes]
 ) -> Suggestion:
     status, book, facts = await vision.read(images)
     if status == "unsupported_content":
@@ -249,7 +275,7 @@ async def suggest(
     seller: Seller,
     session: Session,
     request_key: Annotated[str, Header(alias="Idempotency-Key", pattern=r"^[!-~]{1,128}$")],
-    vision: Annotated[OpenAIBookVision, Depends(get_book_vision)],
+    vision: Annotated[GeminiBookVision, Depends(get_book_vision)],
 ) -> Suggestion:
     uploads, fingerprint = await photos(request)
     access = ScanAccess(session)
@@ -259,7 +285,7 @@ async def suggest(
             raise BookError(**lease["error"])
         return Suggestion.model_validate(lease["response"])
     try:
-        async with asyncio.timeout(30):
+        async with asyncio.timeout(60):
             images = [
                 await run_in_threadpool(sanitize_image, content_type, image)
                 for content_type, image in uploads

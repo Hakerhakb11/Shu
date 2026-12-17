@@ -34,8 +34,8 @@ class Settings(BaseSettings):
     REDIS_DB: int = 0
     REDIS_URL: str | None = None
     REDIS_CACHE_TTL_SECONDS: int = 120
-    OPENAI_API_KEY: SecretStr | None = None
-    OPENAI_BOOK_MODEL: str = "gpt-5.4-mini"
+    GEMINI_API_KEY: SecretStr | None = None
+    GEMINI_BOOK_MODEL: str = "gemini-3.5-flash-lite"
     ALLOW_TEST_SCAN_GRANTS: bool = False
 
     @computed_field  # type: ignore[prop-decorator]

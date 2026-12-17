@@ -72,6 +72,7 @@ export interface PaginatedBooks {
 }
 
 export interface BookCreatePayload {
+  description_source_id?: number;
   title: string;
   author: string;
   description: string;
