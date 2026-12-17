@@ -17,8 +17,23 @@ class CartRepositoryInterface(ABC):
         """Вернуть текущее количество товара в корзине или None, если его нет."""
 
     @abstractmethod
-    async def increment_item(self, user_id: str, item_id: int, delta: int) -> int:
-        """Увеличить количество товара на delta и вернуть итоговое количество."""
+    async def increment_item(
+        self,
+        user_id: str,
+        item_id: int,
+        delta: int,
+        max_quantity: int | None = None,
+    ) -> tuple[bool, int]:
+        """Атомарно увеличить количество товара на delta и вернуть (applied, quantity)."""
+
+    @abstractmethod
+    async def decrement_or_remove_item(
+        self,
+        user_id: str,
+        item_id: int,
+        quantity: int | None = None,
+    ) -> tuple[bool, int]:
+        """Атомарно уменьшить количество или удалить позицию; вернуть (existed, quantity)."""
 
     @abstractmethod
     async def set_item_quantity(self, user_id: str, item_id: int, quantity: int) -> int:

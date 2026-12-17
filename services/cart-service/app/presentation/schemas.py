@@ -118,3 +118,8 @@ class ErrorResponse(BaseModel):
 
     detail: str = Field(..., description="Человекочитаемое описание ошибки")
     error_code: str = Field(..., description="Машиночитаемый код ошибки")
+    available_stock: int | None = Field(
+        default=None,
+        ge=0,
+        description="Актуальный остаток на складе (для ошибок OUT_OF_STOCK / INSUFFICIENT_STOCK)",
+    )

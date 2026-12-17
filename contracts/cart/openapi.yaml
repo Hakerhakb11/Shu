@@ -50,6 +50,8 @@ paths:
           description: Корзина успешно очищена
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
 
   /cart/items:
     post:
@@ -57,8 +59,9 @@ paths:
         - Cart
       summary: Добавить товар в корзину или увеличить его количество
       description: >
-        Увеличивает количество item_id в Redis (HINCRBY cart:{user_id} {item_id} {quantity})
-        и обновляет TTL ключа корзины.
+        Проверяет наличие, статус APPROVED и доступный остаток товара в Catalog Service
+        (POST /catalog/items/batch), затем атомарно увеличивает количество item_id в Redis
+        (с учетом лимита и остатка) и обновляет TTL ключа корзины.
       operationId: add_cart_item
       security:
         - UserIdAuth: []
@@ -81,8 +84,14 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
         "422":
           $ref: "#/components/responses/ValidationError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
 
   /cart/items/{item_id}:
     delete:
@@ -127,6 +136,8 @@ paths:
           $ref: "#/components/responses/NotFound"
         "422":
           $ref: "#/components/responses/ValidationError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
 
   /health:
     get:
@@ -147,6 +158,8 @@ paths:
                 example:
                   status: ok
                   redis: ok
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
 
 components:
   securitySchemes:
@@ -181,7 +194,13 @@ components:
           schema:
             $ref: "#/components/schemas/ErrorResponse"
     NotFound:
-      description: Товар отсутствует в корзине пользователя (ITEM_NOT_IN_CART)
+      description: Товар не найден в корзине или каталоге (ITEM_NOT_IN_CART, ITEM_NOT_FOUND)
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Conflict:
+      description: Товар недоступен или недостаточно остатка на складе (ITEM_UNAVAILABLE, OUT_OF_STOCK, INSUFFICIENT_STOCK)
       content:
         application/json:
           schema:
@@ -348,6 +367,13 @@ components:
           type: string
           description: Машиночитаемый код ошибки
           example: "ITEM_NOT_IN_CART"
+        available_stock:
+          anyOf:
+            - type: integer
+              minimum: 0
+            - type: "null"
+          description: Актуальный остаток на складе (для ошибок OUT_OF_STOCK / INSUFFICIENT_STOCK)
+          example: 2
 
     ValidationError:
       type: object

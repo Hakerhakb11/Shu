@@ -28,11 +28,37 @@ class InMemoryCartRepository(CartRepositoryInterface):
     async def get_item_quantity(self, user_id: str, item_id: int) -> int | None:
         return self.storage.get(user_id, {}).get(item_id)
 
-    async def increment_item(self, user_id: str, item_id: int, delta: int) -> int:
+    async def increment_item(
+        self,
+        user_id: str,
+        item_id: int,
+        delta: int,
+        max_quantity: int | None = None,
+    ) -> tuple[bool, int]:
         user_cart = self.storage.setdefault(user_id, {})
-        new_qty = user_cart.get(item_id, 0) + delta
+        current = user_cart.get(item_id, 0)
+        new_qty = current + delta
+        if max_quantity is not None and max_quantity > 0 and new_qty > max_quantity:
+            return False, current
         user_cart[item_id] = new_qty
-        return new_qty
+        return True, new_qty
+
+    async def decrement_or_remove_item(
+        self,
+        user_id: str,
+        item_id: int,
+        quantity: int | None = None,
+    ) -> tuple[bool, int]:
+        user_cart = self.storage.get(user_id)
+        if not user_cart or item_id not in user_cart:
+            return False, 0
+        current = user_cart[item_id]
+        if quantity is None or current - quantity <= 0:
+            del user_cart[item_id]
+            return True, 0
+        new_qty = current - quantity
+        user_cart[item_id] = new_qty
+        return True, new_qty
 
     async def set_item_quantity(self, user_id: str, item_id: int, quantity: int) -> int:
         user_cart = self.storage.setdefault(user_id, {})
@@ -40,11 +66,8 @@ class InMemoryCartRepository(CartRepositoryInterface):
         return quantity
 
     async def remove_item(self, user_id: str, item_id: int) -> bool:
-        user_cart = self.storage.get(user_id)
-        if not user_cart or item_id not in user_cart:
-            return False
-        del user_cart[item_id]
-        return True
+        existed, _ = await self.decrement_or_remove_item(user_id, item_id, None)
+        return existed
 
     async def clear_cart(self, user_id: str) -> None:
         self.storage.pop(user_id, None)
@@ -66,9 +89,7 @@ class FakeCatalogClient(CatalogClientInterface):
         if self.should_fail:
             raise CatalogServiceUnavailableError("Сервис каталога временно недоступен")
         return {
-            item_id: self.snapshots[item_id]
-            for item_id in item_ids
-            if item_id in self.snapshots
+            item_id: self.snapshots[item_id] for item_id in item_ids if item_id in self.snapshots
         }
 
 

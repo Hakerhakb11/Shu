@@ -25,7 +25,7 @@ services/cart-service/
 │   │   ├── dependencies.py # Depends провайдеры и проверка X-User-Id
 │   │   └── exceptions.py   # Маппинг DomainError -> ErrorResponse
 │   └── main.py             # Точка входа FastAPI и lifespan
-├── tests/                  # Модульные и интеграционные тесты (pytest, httpx)
+├── tests/                  # Модульные и интеграционные тесты (pytest, httpx: domain, services, repository, api)
 ├── Dockerfile              # Docker-образ сервиса
 ├── .env.example            # Пример переменных окружения
 └── pyproject.toml          # Зависимости Poetry и конфиг Ruff/Pytest
@@ -33,16 +33,18 @@ services/cart-service/
 
 ## Хранение в Redis и связь с Catalog Service
 
-- Каждая корзина хранится в Redis Hash под ключом `cart:{user_id}` (`field = item_id`, `value = quantity`) с автообновляемым TTL (по умолчанию 30 дней).
+- Каждая корзина хранится в Redis Hash под ключом `cart:{user_id}` (`field = item_id`, `value = quantity`).
+- Все операции изменения количества (`increment_item`, `decrement_or_remove_item`, `remove_item`) выполняются атомарно через Lua-скрипты в Redis: это исключает гонки при параллельных запросах, гарантирует соблюдение лимитов (`max_item_quantity` и остатка на складе) и обновляет TTL ключа (по умолчанию 30 дней) при добавлении, уменьшении и частичном удалении позиций.
+- При `POST /cart/items` сервис предварительно запрашивает книгу через `POST /catalog/items/batch`: проверяет существование (`404 ITEM_NOT_FOUND`), статус `APPROVED` (`409 ITEM_UNAVAILABLE`) и достаточность остатка на складе (`409 OUT_OF_STOCK` / `409 INSUFFICIENT_STOCK` с полем `available_stock`).
 - При `GET /cart` сервис одним запросом `POST /catalog/items/batch` (`{"item_ids": [...]}`) запрашивает актуальные названия, цены, статусы и остатки в `catalog-service`.
-- Если товар удалён (`DELETED`), снят с публикации (`NOT_APPROVED`), закончился (`OUT_OF_STOCK`) или его на складе меньше, чем в корзине (`INSUFFICIENT_STOCK`), позиция остаётся в ответе с `available: false` и полем `message`, но не входит в `total_price`.
+- Если товар был удалён (`DELETED`), снят с публикации (`NOT_APPROVED`), закончился (`OUT_OF_STOCK`) или его на складе меньше, чем в корзине (`INSUFFICIENT_STOCK`), позиция остаётся в ответе с `available: false` и полем `message`, но не входит в `total_price`.
 
 ## Эндпоинты API
 
 Все ручки `/cart/**` требуют заголовок `X-User-Id` (пробрасывается `API Gateway`).
 
 - `GET /cart` — получить корзину пользователя с актуальными ценами и доступностью.
-- `POST /cart/items` — добавить товар или увеличить количество (`{"item_id": 42, "quantity": 1}`).
+- `POST /cart/items` — добавить товар или увеличить количество (`{"item_id": 42, "quantity": 1}`) с проверкой наличия, статуса `APPROVED`, остатка (`404`/`409`) и лимита `max_item_quantity` (`400`).
 - `DELETE /cart/items/{item_id}?quantity=1` — уменьшить количество на `quantity` (если не передан — удалить позицию целиком).
 - `DELETE /cart` — полностью очистить корзину (после оформления заказа).
 - `GET /health` — проверка работоспособности сервиса и доступности Redis.

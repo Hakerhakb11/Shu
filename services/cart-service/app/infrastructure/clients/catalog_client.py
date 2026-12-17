@@ -31,9 +31,7 @@ class HttpCatalogClient(CatalogClientInterface):
             response.raise_for_status()
             payload = response.json()
         except (httpx.HTTPError, ValueError) as exc:
-            raise CatalogServiceUnavailableError(
-                "Сервис каталога временно недоступен"
-            ) from exc
+            raise CatalogServiceUnavailableError("Сервис каталога временно недоступен") from exc
 
         if not isinstance(payload, list):
             raise CatalogServiceUnavailableError(
