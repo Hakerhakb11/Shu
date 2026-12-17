@@ -9,7 +9,18 @@ interface RecommendationsProps extends StorefrontActions {
   paused: boolean;
 }
 
-export function Recommendations({ session, revision, paused, onOpen, onAdd }: RecommendationsProps) {
+export function Recommendations({
+  session,
+  revision,
+  paused,
+  onOpen,
+  onAdd,
+  onDecrement,
+  onOpenCart,
+  onMessageSeller,
+  cartQuantities,
+  currentUserId,
+}: RecommendationsProps) {
   const [result, setResult] = useState<{ session: AbortSignal; items: BookListItem[] } | null>(null);
 
   useEffect(() => {
@@ -33,7 +44,19 @@ export function Recommendations({ session, revision, paused, onOpen, onAdd }: Re
     <section className="recommendations" aria-labelledby="recommendations-title">
       <h2 id="recommendations-title">Рекомендуем</h2>
       <div className="book-grid">
-        {result.items.map((book) => <StorefrontCard key={book.id} book={book} onOpen={onOpen} onAdd={onAdd} />)}
+        {result.items.map((book) => (
+          <StorefrontCard
+            key={book.id}
+            book={book}
+            onOpen={onOpen}
+            onAdd={onAdd}
+            onDecrement={onDecrement}
+            onOpenCart={onOpenCart}
+            onMessageSeller={onMessageSeller}
+            cartQuantities={cartQuantities}
+            currentUserId={currentUserId}
+          />
+        ))}
       </div>
     </section>
   );

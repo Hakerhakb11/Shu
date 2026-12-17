@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { MessageCircle, Minus, Plus, ShoppingBag } from 'lucide-react';
 import { ApiError, catalogApi, recommendationsApi } from '../api/client';
 import { formatBookPrice, getDealTypeLabel, isExchangeOnlyDeal } from '../dealTypes';
 import { isEditionCharacteristic } from '../editionCharacteristics';
@@ -10,11 +11,18 @@ interface BookModalProps {
   bookId: number;
   onClose: () => void;
   onAddToCart: (bookId: number) => Promise<void>;
+  onDecrementFromCart?: (bookId: number) => Promise<void>;
+  onOpenCart?: () => void;
+  inCartQty?: number;
   canAddToCart: boolean;
+  onMessageSeller?: (book: BookDetail) => Promise<void> | void;
+  currentUserId?: string;
   recommendationSession: AbortSignal | null;
   isRestoringSession: boolean;
   onViewRecorded: () => void;
 }
+
+const MAX_CART_QTY = 99;
 
 function externalUrl(value: string) {
   try {
@@ -25,15 +33,30 @@ function externalUrl(value: string) {
   }
 }
 
-export function BookModal({ bookId, onClose, onAddToCart, canAddToCart, recommendationSession, isRestoringSession, onViewRecorded }: BookModalProps) {
+export function BookModal({
+  bookId,
+  onClose,
+  onAddToCart,
+  onDecrementFromCart,
+  onOpenCart,
+  inCartQty = 0,
+  canAddToCart,
+  onMessageSeller,
+  currentUserId,
+  recommendationSession,
+  isRestoringSession,
+  onViewRecorded,
+}: BookModalProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [book, setBook] = useState<BookDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [actionError, setActionError] = useState('');
   const [retry, setRetry] = useState(0);
   const viewAttempted = useRef(false);
   const viewSession = useRef(isRestoringSession ? undefined : recommendationSession);
   const [adding, setAdding] = useState(false);
+  const [messaging, setMessaging] = useState(false);
 
   useEffect(() => {
     const element = dialog.current;
@@ -125,29 +148,143 @@ export function BookModal({ bookId, onClose, onAddToCart, canAddToCart, recommen
                 ))}
               </dl>
             )}
-            <button
-              type="button"
-              className="btn btn-primary"
-              disabled={book.stock <= 0 || adding || isExchangeOnlyDeal(book.deal_type)}
-              onClick={async () => {
-                setAdding(true);
-                try {
-                  await onAddToCart(book.id);
-                } finally {
-                  setAdding(false);
-                }
-              }}
-            >
-              {book.stock <= 0
-                ? 'Нет в наличии'
-                : isExchangeOnlyDeal(book.deal_type)
-                  ? 'Только обмен'
-                  : adding
-                    ? 'Добавление…'
-                    : canAddToCart
-                      ? 'В корзину'
-                      : 'Войдите, чтобы добавить'}
-            </button>
+            {actionError && (
+              <div className="alert alert-error mt-2" role="alert">
+                {actionError}
+              </div>
+            )}
+            <div className="inline-gap mt-2">
+              {inCartQty > 0 ? (
+                <div className="inline-flex items-center gap-1 rounded-xl bg-brand-soft p-1">
+                  <button
+                    type="button"
+                    aria-label="Уменьшить количество"
+                    className="flex h-10 w-10 items-center justify-center rounded-lg border-0 bg-surface text-ink shadow-2xs transition-colors hover:bg-white disabled:opacity-45 cursor-pointer"
+                    disabled={adding || !onDecrementFromCart}
+                    onClick={async () => {
+                      if (!onDecrementFromCart) return;
+                      setAdding(true);
+                      setActionError('');
+                      try {
+                        await onDecrementFromCart(book.id);
+                      } catch (failure) {
+                        setActionError(
+                          failure instanceof ApiError
+                            ? failure.message
+                            : 'Не удалось обновить корзину'
+                        );
+                      } finally {
+                        setAdding(false);
+                      }
+                    }}
+                  >
+                    <Minus className="h-4 w-4" />
+                  </button>
+                  <button
+                    type="button"
+                    className="flex h-10 items-center justify-center gap-1.5 rounded-lg border-0 bg-transparent px-3 text-sm font-bold text-brand hover:bg-white/60 cursor-pointer"
+                    onClick={() => {
+                      dialog.current?.close();
+                      onOpenCart?.();
+                    }}
+                    title="Перейти в корзину"
+                  >
+                    <ShoppingBag className="h-4 w-4 shrink-0" />
+                    <span>В корзине: {inCartQty}</span>
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Увеличить количество"
+                    className="flex h-10 w-10 items-center justify-center rounded-lg border-0 bg-surface text-ink shadow-2xs transition-colors hover:bg-white disabled:opacity-45 cursor-pointer"
+                    disabled={
+                      adding ||
+                      isExchangeOnlyDeal(book.deal_type) ||
+                      inCartQty >= book.stock ||
+                      inCartQty >= MAX_CART_QTY
+                    }
+                    onClick={async () => {
+                      setAdding(true);
+                      setActionError('');
+                      try {
+                        await onAddToCart(book.id);
+                      } catch (failure) {
+                        setActionError(
+                          failure instanceof ApiError
+                            ? failure.message
+                            : 'Не удалось обновить корзину'
+                        );
+                      } finally {
+                        setAdding(false);
+                      }
+                    }}
+                  >
+                    <Plus className="h-4 w-4" />
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  disabled={book.stock <= 0 || adding || isExchangeOnlyDeal(book.deal_type)}
+                  onClick={async () => {
+                    setAdding(true);
+                    setActionError('');
+                    try {
+                      await onAddToCart(book.id);
+                    } catch (failure) {
+                      setActionError(
+                        failure instanceof ApiError
+                          ? failure.message
+                          : 'Не удалось добавить книгу'
+                      );
+                    } finally {
+                      setAdding(false);
+                    }
+                  }}
+                >
+                  {book.stock <= 0
+                    ? 'Нет в наличии'
+                    : isExchangeOnlyDeal(book.deal_type)
+                      ? 'Только обмен'
+                      : adding
+                        ? 'Добавление…'
+                        : canAddToCart
+                          ? 'В корзину'
+                          : 'Войдите, чтобы добавить'}
+                </button>
+              )}
+              {currentUserId && book.seller_id === currentUserId ? (
+                <span className="inline-flex min-h-10 items-center rounded-xl bg-field px-3.5 py-2 text-xs font-medium text-muted">
+                  Ваше объявление
+                </span>
+              ) : (
+                onMessageSeller && (
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    disabled={messaging}
+                    onClick={async () => {
+                      setMessaging(true);
+                      setActionError('');
+                      try {
+                        await onMessageSeller(book);
+                      } catch (failure) {
+                        setActionError(
+                          failure instanceof ApiError
+                            ? failure.message
+                            : 'Не удалось открыть чат с продавцом'
+                        );
+                      } finally {
+                        setMessaging(false);
+                      }
+                    }}
+                  >
+                    <MessageCircle className="h-4 w-4" />
+                    {messaging ? 'Открываем чат…' : 'Написать продавцу'}
+                  </button>
+                )
+              )}
+            </div>
           </div>
         </div>
       )}

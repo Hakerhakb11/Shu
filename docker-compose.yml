@@ -11,6 +11,7 @@ services:
       AUTH_SERVICE_URL: http://auth:8080
       CATALOG_SERVICE_URL: http://catalog:5000
       CART_SERVICE_URL: http://cart:5000
+      CHAT_SERVICE_URL: http://chat:5000
       JWT_ROLE_CLAIM: ${JWT_ROLE_CLAIM:-role}
     volumes:
       - ${JWT_PUBLIC_KEY_PATH:-./keys/public.pem}:/keys/public.pem:ro
@@ -18,6 +19,7 @@ services:
       - auth
       - catalog
       - cart
+      - chat
   # auth────────────────────────────────────────────────────────────────────────────
   auth:
     build: services/auth-service
@@ -124,6 +126,42 @@ services:
       timeout: 5s
       retries: 10
 
+  # chat────────────────────────────────────────────────────────────────────────────
+  chat:
+    build: services/chat-service
+    container_name: shu-chat-service
+    restart: unless-stopped
+    command: ["sh", "-c", "alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port 5000"]
+    ports:
+      - "${CHAT_SERVICE_PORT:-8084}:5000"
+    environment:
+      CHAT_DB_HOST: chat-postgres
+      CHAT_DB_PORT: 5432
+      CHAT_DB_NAME: ${CHAT_DB_NAME:-chat_db}
+      CHAT_DB_USER: ${CHAT_DB_USER:-chat_user}
+      CHAT_DB_PASSWORD: ${CHAT_DB_PASSWORD:-chat_password}
+      CATALOG_SERVICE_URL: http://catalog:5000
+    depends_on:
+      chat-postgres:
+        condition: service_healthy
+  chat-postgres:
+    image: postgres:18
+    container_name: shu-chat-postgres
+    restart: unless-stopped
+    ports:
+      - "${CHAT_DB_PORT:-5435}:5432"
+    volumes:
+      - chat_pgdata:/var/lib/postgresql
+    environment:
+      POSTGRES_DB: ${CHAT_DB_NAME:-chat_db}
+      POSTGRES_USER: ${CHAT_DB_USER:-chat_user}
+      POSTGRES_PASSWORD: ${CHAT_DB_PASSWORD:-chat_password}
+    healthcheck:
+      test: [ "CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}" ]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
   frontend:
     build: frontend
     container_name: shu-frontend
@@ -159,4 +197,5 @@ volumes:
   auth_pgdata:
   catalog_pgdata:
   cart_pgdata:
+  chat_pgdata:
   redis_data:

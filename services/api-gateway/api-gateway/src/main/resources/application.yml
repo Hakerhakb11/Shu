@@ -29,6 +29,7 @@ services:
   auth-url: ${AUTH_SERVICE_URL:http://auth:8080}
   catalog-url: ${CATALOG_SERVICE_URL:http://catalog:5000}
   cart-url: ${CART_SERVICE_URL:http://cart:5000}
+  chat-url: ${CHAT_SERVICE_URL:http://chat:5000}
 
 gateway:
   jwt:

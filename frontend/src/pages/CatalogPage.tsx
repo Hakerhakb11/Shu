@@ -6,7 +6,7 @@ import { StorefrontCard } from '../components/StorefrontCard';
 import { useAuth } from '../context/AuthContext';
 import { DEAL_TYPE_OPTIONS } from '../dealTypes';
 import { trimEditionText } from '../editionCharacteristics';
-import type { Category, DealType, PaginatedBooks } from '../types';
+import type { BookListItem, Category, DealType, PaginatedBooks } from '../types';
 
 const filterFields = [
   ['search', 'Название или автор', 'search'],
@@ -18,9 +18,18 @@ const filterFields = [
   ['year_to', 'Год до', 'number'],
 ] as const;
 
-export function CatalogPage({ onCartChanged, onRequireAuth }: {
-  onCartChanged: () => void;
+export function CatalogPage({
+  cartQuantities,
+  onCartChanged,
+  onOpenCart,
+  onRequireAuth,
+  onMessageSeller,
+}: {
+  cartQuantities: Record<number, number>;
+  onCartChanged: (nextCount?: number, nextQuantities?: Record<number, number>) => void;
+  onOpenCart: () => void;
   onRequireAuth: () => void;
+  onMessageSeller?: (book: BookListItem) => Promise<void> | void;
 }) {
   const { user, isRestoring } = useAuth();
   const recommendationSession = !isRestoring && user ? getRecommendationSession() : null;
@@ -34,6 +43,7 @@ export function CatalogPage({ onCartChanged, onRequireAuth }: {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [actionError, setActionError] = useState('');
   const [retry, setRetry] = useState(0);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const lastTrigger = useRef<HTMLElement | null>(null);
@@ -147,19 +157,74 @@ export function CatalogPage({ onCartChanged, onRequireAuth }: {
     navigate(new URLSearchParams(query));
     lastTrigger.current?.focus();
   };
-  const add = async (id: number) => {
+  const syncCartMap = (itemId: number, nextQty: number) => {
+    const nextQuantities = { ...cartQuantities };
+    if (nextQty > 0) {
+      nextQuantities[itemId] = nextQty;
+    } else {
+      delete nextQuantities[itemId];
+    }
+    const nextTotal = Object.values(nextQuantities).reduce((acc, qty) => acc + qty, 0);
+    onCartChanged(nextTotal, nextQuantities);
+  };
+
+  const add = async (id: number, rethrow = false) => {
     if (!user) {
       onRequireAuth();
       return;
     }
+    setActionError('');
     try {
-      await cartApi.addItem(id, 1);
-      onCartChanged();
+      const res = await cartApi.addItem(id, 1);
+      const nextQty =
+        typeof res?.quantity === 'number' ? res.quantity : (cartQuantities[id] ?? 0) + 1;
+      syncCartMap(id, nextQty);
       setNotice('Книга добавлена в корзину');
     } catch (failure) {
-      setNotice(failure instanceof ApiError ? failure.message : 'Не удалось добавить книгу');
+      setNotice('');
+      if (rethrow) {
+        throw failure;
+      }
+      setActionError(failure instanceof ApiError ? failure.message : 'Не удалось добавить книгу');
     }
   };
+
+  const decrement = async (id: number, rethrow = false) => {
+    if (!user) {
+      onRequireAuth();
+      return;
+    }
+    setActionError('');
+    try {
+      const res = await cartApi.removeItem(id, 1);
+      const nextQty =
+        typeof res?.quantity === 'number'
+          ? res.quantity
+          : Math.max(0, (cartQuantities[id] ?? 1) - 1);
+      syncCartMap(id, nextQty);
+      setNotice(nextQty === 0 ? 'Книга удалена из корзины' : '');
+    } catch (failure) {
+      setNotice('');
+      if (rethrow) {
+        throw failure;
+      }
+      setActionError(failure instanceof ApiError ? failure.message : 'Не удалось обновить корзину');
+    }
+  };
+
+  const handleCardMessageSeller = onMessageSeller
+    ? async (book: BookListItem) => {
+        setNotice('');
+        setActionError('');
+        try {
+          await onMessageSeller(book);
+        } catch (failure) {
+          setActionError(
+            failure instanceof ApiError ? failure.message : 'Не удалось открыть чат с продавцом'
+          );
+        }
+      }
+    : undefined;
 
   return (
     <section className="storefront">
@@ -168,8 +233,18 @@ export function CatalogPage({ onCartChanged, onRequireAuth }: {
         {data && !loading && <span className="muted" role="status">Найдено: {data.total}</span>}
       </div>
       {isHome && recommendationSession && (
-        <Recommendations session={recommendationSession} revision={recommendationRevision}
-          paused={hasOpenBook} onOpen={openBook} onAdd={add} />
+        <Recommendations
+          session={recommendationSession}
+          revision={recommendationRevision}
+          paused={hasOpenBook}
+          onOpen={openBook}
+          onAdd={add}
+          onDecrement={decrement}
+          onOpenCart={onOpenCart}
+          onMessageSeller={handleCardMessageSeller}
+          cartQuantities={cartQuantities}
+          currentUserId={user?.id}
+        />
       )}
       <div className="storefront-layout">
         <button type="button" className="btn btn-secondary mobile-filters" aria-expanded={filtersOpen}
@@ -242,6 +317,7 @@ export function CatalogPage({ onCartChanged, onRequireAuth }: {
           </div>
         </form>
         <div className="catalog-results" aria-busy={loading}>
+          {actionError && <div className="alert alert-error mb-3" role="alert">{actionError}</div>}
           {notice && <p role="status">{notice}</p>}
           {loading && <p role="status">Загрузка книг…</p>}
           {error && <div role="alert">{error} <button type="button" onClick={() => setRetry(retry + 1)}>Повторить</button></div>}
@@ -250,7 +326,17 @@ export function CatalogPage({ onCartChanged, onRequireAuth }: {
             <>
               <div className="book-grid">
                 {data.items.map((book) => (
-                  <StorefrontCard key={book.id} book={book} onOpen={openBook} onAdd={add} />
+                  <StorefrontCard
+                    key={book.id}
+                    book={book}
+                    onOpen={openBook}
+                    onAdd={add}
+                    onDecrement={decrement}
+                    onOpenCart={onOpenCart}
+                    onMessageSeller={handleCardMessageSeller}
+                    cartQuantities={cartQuantities}
+                    currentUserId={user?.id}
+                  />
                 ))}
               </div>
               {data.pages > 1 && <nav className="pagination" aria-label="Страницы каталога">
@@ -263,8 +349,21 @@ export function CatalogPage({ onCartChanged, onRequireAuth }: {
         </div>
       </div>
       {hasOpenBook && (
-        <BookModal key={bookId} bookId={bookId} onClose={closeBook} onAddToCart={add} canAddToCart={Boolean(user)}
-          recommendationSession={recommendationSession} isRestoringSession={isRestoring} onViewRecorded={refreshRecommendations} />
+        <BookModal
+          key={bookId}
+          bookId={bookId}
+          onClose={closeBook}
+          onAddToCart={(id) => add(id, true)}
+          onDecrementFromCart={(id) => decrement(id, true)}
+          onOpenCart={onOpenCart}
+          inCartQty={cartQuantities[bookId] ?? 0}
+          canAddToCart={Boolean(user)}
+          onMessageSeller={onMessageSeller}
+          currentUserId={user?.id}
+          recommendationSession={recommendationSession}
+          isRestoringSession={isRestoring}
+          onViewRecorded={refreshRecommendations}
+        />
       )}
     </section>
   );

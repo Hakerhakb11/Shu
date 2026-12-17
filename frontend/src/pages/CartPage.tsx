@@ -4,7 +4,7 @@ import { ApiError, cartApi } from '../api/client';
 import type { CartResponse } from '../types';
 
 interface CartPageProps {
-  onCartChanged: (nextCount?: number) => void;
+  onCartChanged: (nextCount?: number, nextQuantities?: Record<number, number>) => void;
   onGoToCatalog: () => void;
 }
 
@@ -28,7 +28,13 @@ export function CartPage({ onCartChanged, onGoToCatalog }: CartPageProps) {
         const data = await cartApi.getCart();
         setCart(data);
         const totalQty = data.items.reduce((acc, item) => acc + item.quantity, 0);
-        onCartChanged(totalQty);
+        const nextQuantities: Record<number, number> = {};
+        for (const item of data.items) {
+          if (item.quantity > 0) {
+            nextQuantities[item.item_id] = item.quantity;
+          }
+        }
+        onCartChanged(totalQty, nextQuantities);
       } catch (err) {
         setError(err instanceof ApiError ? err.message : 'Не удалось загрузить корзину');
       } finally {
