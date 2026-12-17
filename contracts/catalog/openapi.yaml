@@ -1070,6 +1070,79 @@ paths:
                   items:
                     type: string
                     format: binary
+  /catalog/recommendations:
+    get:
+      tags:
+      - Recommendations
+      summary: Get Recommendations
+      description: Send a Bearer JWT to API Gateway. X-User-Id is a trusted internal header
+        set by Gateway after JWT verification.
+      operationId: get_recommendations_catalog_recommendations_get
+      parameters:
+      - name: X-User-Id
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-User-Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecommendationResponse'
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: private, no-store
+        '401':
+          description: Authentication required
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /catalog/recommendations/views:
+    post:
+      tags:
+      - Recommendations
+      summary: Record Recommendation View
+      description: Send a Bearer JWT to API Gateway. X-User-Id is a trusted internal header
+        set by Gateway after JWT verification.
+      operationId: record_recommendation_view_catalog_recommendations_views_post
+      parameters:
+      - name: X-User-Id
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-User-Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RecommendationViewRequest'
+      responses:
+        '204':
+          description: Successful Response
+        '401':
+          description: Authentication required
+        '404':
+          description: Published listing not found
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
 components:
   schemas:
     BatchItemResponse:
@@ -1825,6 +1898,29 @@ components:
       required:
       - status
       title: Suggestion
+    RecommendationResponse:
+      properties:
+        items:
+          items:
+            $ref: '#/components/schemas/ItemListItemResponse'
+          type: array
+          title: Items
+      type: object
+      required:
+      - items
+      title: RecommendationResponse
+    RecommendationViewRequest:
+      properties:
+        item_id:
+          type: integer
+          maximum: 2147483647.0
+          exclusiveMinimum: 0.0
+          title: Item Id
+      additionalProperties: false
+      type: object
+      required:
+      - item_id
+      title: RecommendationViewRequest
   securitySchemes:
     UserRoleAuth:
       type: apiKey

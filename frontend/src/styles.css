@@ -702,3 +702,9 @@ textarea {
         grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
     }
 }
+
+.recommendations {
+    margin-bottom: 2rem;
+    padding-bottom: 1.5rem;
+    border-bottom: 1px solid var(--border);
+}

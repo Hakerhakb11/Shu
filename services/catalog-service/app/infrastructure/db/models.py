@@ -184,3 +184,18 @@ class ScanRequestModel(Base):
         Index("ix_book_scan_requests_grant_id", "grant_id"),
         Index("ix_book_scan_requests_rate", "seller_id", "started_at"),
     )
+
+
+class RecommendationViewModel(Base):
+    __tablename__ = "recommendation_views"
+
+    user_id = Column(String(100), primary_key=True)
+    item_id = Column(Integer, primary_key=True)
+    category_id = Column(Integer, nullable=False)
+    author = Column(String(255), nullable=False)
+    viewed_at = Column(DateTime(timezone=True), nullable=False)
+
+    __table_args__ = (
+        Index("ix_recommendation_views_user_time", "user_id", "viewed_at"),
+        Index("ix_recommendation_views_time", "viewed_at"),
+    )

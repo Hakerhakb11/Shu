@@ -32,10 +32,19 @@ export function App() {
     refreshCartCount();
   }, [refreshCartCount]);
 
-  const handleLogout = async () => {
-    await logout();
+  const handleLogout = () => {
     setCartCount(0);
     setView('catalog');
+    void logout();
+  };
+
+  const finishAuth = (mode: 'login' | 'register', destination: View) => {
+    if (mode === 'register') {
+      window.history.replaceState(null, '', window.location.pathname);
+      setView('catalog');
+    } else {
+      setView(destination);
+    }
   };
 
   return (
@@ -115,7 +124,7 @@ export function App() {
               onGoToCatalog={() => setView('catalog')}
             />
           ) : (
-            <AuthPage onSuccess={() => setView('cart')} />
+            <AuthPage onSuccess={(mode) => finishAuth(mode, 'cart')} />
           ))}
         {view === 'seller' &&
           (user?.role === 'SELLER' ? (
@@ -129,7 +138,7 @@ export function App() {
           ) : (
             <div className="alert alert-error">Раздел доступен только модераторам (MODERATOR).</div>
           ))}
-        {view === 'auth' && <AuthPage onSuccess={() => setView('catalog')} />}
+        {view === 'auth' && <AuthPage onSuccess={(mode) => finishAuth(mode, 'catalog')} />}
       </main>
     </div>
   );

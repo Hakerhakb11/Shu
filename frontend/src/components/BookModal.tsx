@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ApiError, catalogApi } from '../api/client';
+import { ApiError, catalogApi, recommendationsApi } from '../api/client';
 import { isEditionCharacteristic } from '../editionCharacteristics';
 import type { BookDetail } from '../types';
 import { BookCover } from './BookCover';
@@ -10,6 +10,9 @@ interface BookModalProps {
   onClose: () => void;
   onAddToCart: (bookId: number) => Promise<void>;
   canAddToCart: boolean;
+  recommendationSession: AbortSignal | null;
+  isRestoringSession: boolean;
+  onViewRecorded: () => void;
 }
 
 function externalUrl(value: string) {
@@ -21,12 +24,14 @@ function externalUrl(value: string) {
   }
 }
 
-export function BookModal({ bookId, onClose, onAddToCart, canAddToCart }: BookModalProps) {
+export function BookModal({ bookId, onClose, onAddToCart, canAddToCart, recommendationSession, isRestoringSession, onViewRecorded }: BookModalProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [book, setBook] = useState<BookDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [retry, setRetry] = useState(0);
+  const viewAttempted = useRef(false);
+  const viewSession = useRef(isRestoringSession ? undefined : recommendationSession);
   const [adding, setAdding] = useState(false);
 
   useEffect(() => {
@@ -50,6 +55,19 @@ export function BookModal({ bookId, onClose, onAddToCart, canAddToCart }: BookMo
     });
     return () => { current = false; };
   }, [bookId, retry]);
+
+  useEffect(() => {
+    if (viewSession.current === undefined && !isRestoringSession) viewSession.current = recommendationSession;
+    if (!loading && book && !viewAttempted.current && !isRestoringSession && dialog.current?.open) {
+      viewAttempted.current = true;
+      const session = viewSession.current;
+      if (session && !session.aborted) {
+        void recommendationsApi.recordView(book.id, session)
+          .then(() => { if (!session.aborted) onViewRecorded(); })
+          .catch(() => undefined);
+      }
+    }
+  }, [book, isRestoringSession, loading, onViewRecorded, recommendationSession]);
 
   const freeCharacteristics = book?.characteristics.filter((entry) => !isEditionCharacteristic(entry.name)) ?? [];
 

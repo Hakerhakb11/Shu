@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { ApiError, cartApi, catalogApi } from '../api/client';
-import { BookCover } from '../components/BookCover';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { ApiError, cartApi, catalogApi, getRecommendationSession } from '../api/client';
 import { BookModal } from '../components/BookModal';
-import { BookMetadata } from '../components/BookMetadata';
+import { Recommendations } from '../components/Recommendations';
+import { StorefrontCard } from '../components/StorefrontCard';
 import { useAuth } from '../context/AuthContext';
 import { trimEditionText } from '../editionCharacteristics';
 import type { Category, PaginatedBooks } from '../types';
@@ -21,7 +21,10 @@ export function CatalogPage({ onCartChanged, onRequireAuth }: {
   onCartChanged: () => void;
   onRequireAuth: () => void;
 }) {
-  const { user } = useAuth();
+  const { user, isRestoring } = useAuth();
+  const recommendationSession = !isRestoring && user ? getRecommendationSession() : null;
+  const [recommendationRevision, setRecommendationRevision] = useState(0);
+  const refreshRecommendations = useCallback(() => setRecommendationRevision((revision) => revision + 1), []);
   const [location, setLocation] = useState(window.location.search);
   const [draft, setDraft] = useState(() => new URLSearchParams(location));
   const [categories, setCategories] = useState<Category[]>([]);
@@ -36,6 +39,9 @@ export function CatalogPage({ onCartChanged, onRequireAuth }: {
   const bookId = Number(params.get('book'));
   params.delete('book');
   const query = params.toString();
+  const hasOpenBook = Number.isSafeInteger(bookId) && bookId > 0;
+  const isHome = (!params.has('page') || params.get('page') === '1')
+    && ![...filterFields.map(([name]) => name), 'category_id'].some((name) => params.get(name));
 
   const navigate = (next: URLSearchParams) => {
     const search = next.size ? '?' + next.toString() : '';
@@ -140,6 +146,10 @@ export function CatalogPage({ onCartChanged, onRequireAuth }: {
         <h1>Каталог книг</h1>
         {data && !loading && <span className="muted" role="status">Найдено: {data.total}</span>}
       </div>
+      {isHome && recommendationSession && (
+        <Recommendations session={recommendationSession} revision={recommendationRevision}
+          paused={hasOpenBook} onOpen={openBook} onAdd={add} />
+      )}
       <div className="storefront-layout">
         <button type="button" className="btn btn-secondary mobile-filters" aria-expanded={filtersOpen}
           aria-controls="catalog-filters" onClick={() => setFiltersOpen(!filtersOpen)}>Фильтры</button>
@@ -175,22 +185,7 @@ export function CatalogPage({ onCartChanged, onRequireAuth }: {
             <>
               <div className="book-grid">
                 {data.items.map((book) => (
-                  <article key={book.id} className="card book-card">
-                    <div className="book-cover">
-                      <BookCover src={book.image_url} lazy />
-                    </div>
-                    <div className="book-body">
-                      <h2 className="book-title"><button type="button" onClick={(event) => openBook(book.id, event.currentTarget)}>{book.title}</button></h2>
-                      <p className="book-author">{book.author}</p>
-                      <BookMetadata book={book} />
-                      <div className="book-meta"><strong className="book-price">{book.price.toFixed(2)} ₽</strong></div>
-                    </div>
-                    <div className="book-actions">
-                      <button type="button" className="btn btn-primary" disabled={book.stock <= 0} onClick={() => void add(book.id)}>
-                        {book.stock > 0 ? 'В корзину' : 'Нет в наличии'}
-                      </button>
-                    </div>
-                  </article>
+                  <StorefrontCard key={book.id} book={book} onOpen={openBook} onAdd={add} />
                 ))}
               </div>
               {data.pages > 1 && <nav className="pagination" aria-label="Страницы каталога">
@@ -202,8 +197,9 @@ export function CatalogPage({ onCartChanged, onRequireAuth }: {
           )}
         </div>
       </div>
-      {Number.isSafeInteger(bookId) && bookId > 0 && (
-        <BookModal key={bookId} bookId={bookId} onClose={closeBook} onAddToCart={add} canAddToCart={Boolean(user)} />
+      {hasOpenBook && (
+        <BookModal key={bookId} bookId={bookId} onClose={closeBook} onAddToCart={add} canAddToCart={Boolean(user)}
+          recommendationSession={recommendationSession} isRestoringSession={isRestoring} onViewRecorded={refreshRecommendations} />
       )}
     </section>
   );

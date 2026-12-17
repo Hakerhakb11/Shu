@@ -16,6 +16,7 @@ from app.core import dependencies
 from app.core.config import settings
 from app.core.exceptions import setup_exception_handlers
 from app.presentation.book_routes import router as book_router
+from app.presentation.recommendation_routes import router as recommendation_router
 from app.presentation.routers import router as catalog_router
 
 logging.basicConfig(level=logging.INFO)
@@ -66,6 +67,7 @@ def create_app() -> FastAPI:
     # Register API routers
     app.include_router(catalog_router)
     app.include_router(book_router)
+    app.include_router(recommendation_router)
 
     @app.get("/health", tags=["Health"])
     async def health_check() -> dict[str, str]:

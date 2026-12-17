@@ -109,3 +109,7 @@ export interface CartItemQuantityResponse {
   item_id: number;
   quantity: number;
 }
+
+export interface RecommendationsResponse {
+  items: BookListItem[];
+}

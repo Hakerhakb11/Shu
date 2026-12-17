@@ -10,6 +10,7 @@ import type {
   ModerationTargetStatus,
   PaginatedBooks,
   RegisterResponse,
+  RecommendationsResponse,
   RegisterRole,
   Role,
 } from '../types';
@@ -26,10 +27,22 @@ export class ApiError extends Error {
 }
 
 let currentAccessToken: string | null = null;
-let refreshPromise: Promise<string | null> | null = null;
+let refreshFlight: { session: AbortController; promise: Promise<string | null> } | null = null;
 let tokenListener: ((token: string | null) => void) | null = null;
 
+let session = new AbortController();
+
+export function getRecommendationSession() {
+  return currentAccessToken ? session.signal : null;
+}
+
 export function setAccessToken(token: string | null): void {
+  session.abort();
+  session = new AbortController();
+  publishAccessToken(token);
+}
+
+function publishAccessToken(token: string | null): void {
   currentAccessToken = token;
   tokenListener?.(token);
 }
@@ -88,21 +101,33 @@ async function parseErrorMessage(response: Response): Promise<{ message: string;
 }
 
 export async function refreshAccessToken(): Promise<string | null> {
-  if (refreshPromise) return refreshPromise;
+  if (refreshFlight?.session === session) return refreshFlight.promise;
 
-  refreshPromise = (async () => {
+  const previousSession = session;
+  const previousToken = currentAccessToken;
+  const promise = (async () => {
     try {
       const response = await fetch('/auth/refresh', {
         method: 'POST',
         credentials: 'include',
+        signal: previousSession.signal,
       });
+      if (session !== previousSession) return null;
       if (!response.ok) {
         setAccessToken(null);
         return null;
       }
       const data = (await response.json()) as LoginResponse;
+      if (session !== previousSession) return null;
       if (data.accessToken) {
-        setAccessToken(data.accessToken);
+        const previousUser = previousToken && decodeUserFromJwt(previousToken);
+        const refreshedUser = decodeUserFromJwt(data.accessToken);
+        if (previousUser && previousUser.id !== refreshedUser?.id) {
+          setAccessToken(null);
+          return null;
+        }
+        if (previousUser) publishAccessToken(data.accessToken);
+        else setAccessToken(data.accessToken);
         return data.accessToken;
       }
       setAccessToken(null);
@@ -110,20 +135,22 @@ export async function refreshAccessToken(): Promise<string | null> {
     } catch {
       return null;
     } finally {
-      refreshPromise = null;
+      if (refreshFlight?.session === previousSession) refreshFlight = null;
     }
   })();
 
-  return refreshPromise;
+  refreshFlight = { session: previousSession, promise };
+  return promise;
 }
 
 interface RequestOptions extends RequestInit {
   skipAuth?: boolean;
   skipRefresh?: boolean;
+  recommendationSession?: AbortSignal;
 }
 
 async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
-  const { skipAuth = false, skipRefresh = false, headers: rawHeaders, ...rest } = options;
+  const { skipAuth = false, skipRefresh = false, recommendationSession, headers: rawHeaders, ...rest } = options;
 
   const buildHeaders = (token: string | null): Headers => {
     const headers = new Headers(rawHeaders);
@@ -136,14 +163,23 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
     return headers;
   };
 
+  const checkSession = () => {
+    rest.signal?.throwIfAborted();
+    if (recommendationSession && recommendationSession !== getRecommendationSession()) {
+      throw new DOMException('Session changed', 'AbortError');
+    }
+  };
+  checkSession();
   let response = await fetch(path, {
     ...rest,
     headers: buildHeaders(currentAccessToken),
     credentials: 'include',
   });
 
+  checkSession();
   if (response.status === 401 && !skipRefresh && !path.startsWith('/auth/')) {
     const newToken = await refreshAccessToken();
+    checkSession();
     if (newToken) {
       response = await fetch(path, {
         ...rest,
@@ -153,6 +189,7 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
     }
   }
 
+  checkSession();
   if (!response.ok) {
     const { message, code } = await parseErrorMessage(response);
     throw new ApiError(message, response.status, code);
@@ -290,5 +327,19 @@ export const cartApi = {
 
   clearCart(): Promise<void> {
     return request<void>('/cart', { method: 'DELETE' });
+  },
+};
+export const recommendationsApi = {
+  list(recommendationSession: AbortSignal, signal: AbortSignal) {
+    return request<RecommendationsResponse>('/catalog/recommendations', { recommendationSession, signal });
+  },
+
+  recordView(itemId: number, recommendationSession: AbortSignal) {
+    return request<void>('/catalog/recommendations/views', {
+      method: 'POST',
+      body: JSON.stringify({ item_id: itemId }),
+      recommendationSession,
+      signal: recommendationSession,
+    });
   },
 };

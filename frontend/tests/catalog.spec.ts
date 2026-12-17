@@ -100,6 +100,7 @@ test('seller writes edition fields and preserves duplicate ordering on an unrela
     ],
   };
   await page.route('**/auth/refresh', (route) => route.fulfill({ json: { accessToken: token } }));
+  await page.route('**/catalog/recommendations', (route) => route.fulfill({ json: { items: [] } }));
   await page.route('**/cart', (route) => route.fulfill({ json: { items: [] } }));
   await page.route('**/catalog/categories', (route) => route.fulfill({ json: [{ id: 1, name: 'Книги' }] }));
   await page.route('**/catalog/items?*', (route) => route.fulfill({
