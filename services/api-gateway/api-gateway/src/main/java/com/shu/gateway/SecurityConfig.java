@@ -36,9 +36,9 @@ public class SecurityConfig {
                         .pathMatchers("/catalog/internal/**").denyAll()
                         // webhook от ЮKassa (без пользовательского JWT)
                         .pathMatchers(HttpMethod.POST, "/payments/webhook").permitAll()
-                        // публичное чтение каталога
+                        // публичное чтение каталога и загруженных обложек
                         .pathMatchers(HttpMethod.GET,
-                                "/catalog/items", "/catalog/items/*", "/catalog/categories", "/catalog/regions").permitAll()
+                                "/catalog/items", "/catalog/items/*", "/catalog/categories", "/catalog/regions", "/catalog/images/*").permitAll()
                         // всё остальное: корзина, создание/правка товаров, модерация
                         .anyExchange().authenticated())
                 .oauth2ResourceServer(o -> o

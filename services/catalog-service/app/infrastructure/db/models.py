@@ -9,6 +9,7 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    LargeBinary,
     String,
     Text,
     UniqueConstraint,
@@ -203,3 +204,14 @@ class RecommendationViewModel(Base):
         Index("ix_recommendation_views_user_time", "user_id", "viewed_at"),
         Index("ix_recommendation_views_time", "viewed_at"),
     )
+
+
+class UploadedImageModel(Base):
+    """Database storage for book cover images uploaded during recognition."""
+
+    __tablename__ = "uploaded_images"
+
+    id = Column(String(36), primary_key=True)
+    content_type = Column(String(64), nullable=False)
+    data = Column(LargeBinary, nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)

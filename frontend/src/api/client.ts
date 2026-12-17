@@ -350,9 +350,11 @@ export const catalogApi = {
           year?: number | null;
           pages?: number | null;
           binding?: string | null;
+          genres?: string[];
         };
         description?: string | null;
         description_id?: number | null;
+        cover_image_url?: string | null;
       } | null;
     }>('/catalog/book-descriptions/suggest', {
       method: 'POST',
