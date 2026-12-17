@@ -128,6 +128,40 @@ paths:
           type: string
           enum: [price_asc, price_desc, condition]
         description: Сортировка до пагинации. По состоянию сначала новые книги, затем б/у.
+      - name: region
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            maxLength: 120
+          - type: 'null'
+          description: Фильтр по региону
+          title: Region
+        description: Фильтр по региону
+      - name: deal_type
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: array
+            items:
+              $ref: '#/components/schemas/DealTypeEnum'
+          - type: 'null'
+          description: Фильтр по типам сделки
+          title: Deal Type
+        description: Фильтр по типам сделки
+      - name: genre
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            maxLength: 255
+          - type: 'null'
+          description: Фильтр по жанру
+          title: Genre
+        description: Фильтр по жанру
       responses:
         '200':
           description: Successful Response
@@ -390,6 +424,22 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+  /catalog/regions:
+    get:
+      tags:
+      - Catalog
+      summary: Получение списка регионов, где есть одобренные книги
+      operationId: list_regions_catalog_regions_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                items:
+                  type: string
+                type: array
+                title: Response List Regions Catalog Regions Get
   /catalog/categories:
     get:
       tags:
@@ -563,6 +613,124 @@ paths:
                   type: string
                 type: object
                 title: Response Health Check Health Get
+  /catalog/images/{image_id}:
+    get:
+      tags:
+      - Book descriptions
+      summary: Получение сохранённой обложки книги
+      operationId: get_uploaded_image_catalog_images__image_id__get
+      parameters:
+      - name: image_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Image Id
+      responses:
+        '200':
+          description: Successful Response
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                example: public, max-age=86400
+          content:
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+        '404':
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /catalog/book-descriptions/authors:
+    get:
+      tags:
+      - Book descriptions
+      summary: Список авторов из базы изданий
+      operationId: authors_catalog_book_descriptions_authors_get
+      parameters:
+      - name: query
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            maxLength: 255
+          - type: 'null'
+          title: Query
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                items:
+                  type: string
+                type: array
+                title: Response Authors Catalog Book Descriptions Authors Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /catalog/book-descriptions/titles:
+    get:
+      tags:
+      - Book descriptions
+      summary: Список названий книг из базы изданий
+      operationId: titles_catalog_book_descriptions_titles_get
+      parameters:
+      - name: query
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            maxLength: 255
+          - type: 'null'
+          title: Query
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                items:
+                  type: string
+                type: array
+                title: Response Titles Catalog Book Descriptions Titles Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /catalog/book-descriptions/genres:
+    get:
+      tags:
+      - Book descriptions
+      summary: Список жанров из базы изданий
+      operationId: genres_catalog_book_descriptions_genres_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                items:
+                  type: string
+                type: array
+                title: Response Genres Catalog Book Descriptions Genres Get
   /catalog/book-descriptions/lookup:
     get:
       tags:
@@ -1282,6 +1450,15 @@ components:
       - name
       - value
       title: CharacteristicResponse
+    DealTypeEnum:
+      type: string
+      enum:
+      - GIVEAWAY
+      - EXCHANGE_PERMANENT
+      - EXCHANGE_TEMPORARY
+      - EXCHANGE_OR_SELL
+      - SELL_ONLY
+      title: DealTypeEnum
     ErrorResponse:
       properties:
         detail:
@@ -1334,9 +1511,21 @@ components:
           title: Description Source Id
         price:
           type: number
-          exclusiveMinimum: 0.0
+          minimum: 0.0
+          default: 0.0
           title: Price
-          description: Цена в рублях
+          description: Цена в рублях (0 для отдачи/обмена)
+        deal_type:
+          $ref: '#/components/schemas/DealTypeEnum'
+          default: SELL_ONLY
+          description: Тип сделки (продажа, обмен, даром)
+        region:
+          anyOf:
+          - type: string
+            maxLength: 120
+          - type: 'null'
+          title: Region
+          description: Город или регион
         category_id:
           type: integer
           title: Category Id
@@ -1364,7 +1553,6 @@ components:
       - title
       - author
       - description
-      - price
       - category_id
       title: ItemCreateRequest
     ItemListItemResponse:
@@ -1381,6 +1569,15 @@ components:
         price:
           type: number
           title: Price
+        deal_type:
+          type: string
+          default: SELL_ONLY
+          title: Deal Type
+        region:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Region
         category_id:
           type: integer
           title: Category Id
@@ -1413,6 +1610,11 @@ components:
           - type: integer
           - type: 'null'
           title: Year
+        genre:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Genre
       type: object
       required:
       - id
@@ -1445,6 +1647,15 @@ components:
         price:
           type: number
           title: Price
+        deal_type:
+          type: string
+          default: SELL_ONLY
+          title: Deal Type
+        region:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Region
         category_id:
           type: integer
           title: Category Id
@@ -1477,6 +1688,11 @@ components:
           - type: integer
           - type: 'null'
           title: Year
+        genre:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Genre
         characteristics:
           items:
             $ref: '#/components/schemas/CharacteristicResponse'
@@ -1560,9 +1776,19 @@ components:
         price:
           anyOf:
           - type: number
-            exclusiveMinimum: 0.0
+            minimum: 0.0
           - type: 'null'
           title: Price
+        deal_type:
+          anyOf:
+          - $ref: '#/components/schemas/DealTypeEnum'
+          - type: 'null'
+        region:
+          anyOf:
+          - type: string
+            maxLength: 120
+          - type: 'null'
+          title: Region
         category_id:
           anyOf:
           - type: integer
@@ -1741,6 +1967,11 @@ components:
           - type: integer
           - type: 'null'
           title: Description Id
+        cover_image_url:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Cover Image Url
         attribution:
           anyOf:
           - $ref: '#/components/schemas/DescriptionAttribution'

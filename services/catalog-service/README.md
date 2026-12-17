@@ -9,29 +9,50 @@
 ```text
 services/catalog-service/
 ├── app/
-│   ├── domain/             # Доменный слой: чистые сущности, value-объекты, бизнес-правила (чистый Python)
-│   │   ├── models.py       # Item, Category, ItemCharacteristic, ItemStock, ItemStatus, UserRole
-│   │   └── exceptions.py   # DomainError, ItemNotFoundError, PermissionDeniedError, etc.
-│   ├── application/        # Слой сценариев использования (Use Cases) и абстракций
-│   │   ├── interfaces.py   # ItemRepositoryInterface, CategoryRepositoryInterface, CacheServiceInterface
-│   │   └── services.py     # CatalogService (оркестрация бизнес-логики, работа с кэшем, права доступа)
-│   ├── infrastructure/     # Инфраструктурный слой: внешние зависимости
-│   │   ├── db/             # SQLAlchemy модели, управление сессиями, PostgreSQL индексы
-│   │   ├── cache/          # Redis клиент (RedisCacheService), сериализация/десериализация, TTL
-│   │   └── repositories/   # ItemRepository, CategoryRepository (маппинг моделей в Domain)
-│   ├── presentation/       # Слой представления HTTP (FastAPI, Pydantic DTOs)
-│   │   ├── schemas.py      # Pydantic схемы запросов и ответов
-│   │   └── routers.py      # APIRouter (/catalog/items, /catalog/categories, /catalog/moderation)
-│   ├── core/               # Конфигурация, Dependency Injection, глобальные обработчики ошибок
-│   │   ├── config.py       # Pydantic Settings
-│   │   ├── dependencies.py # DI провайдеры сессий, репозиториев, ролевой проверки
-│   │   └── exceptions.py   # Маппинг доменных исключений в HTTP коды
-│   └── main.py             # Точка входа FastAPI приложения
-├── migrations/             # Alembic миграции (GIN индексы, tsvector, pg_trgm)
-├── tests/                  # Модульные и интеграционные тесты (pytest, httpx, aiosqlite)
-├── Dockerfile              # Docker образ
-└── pyproject.toml          # Зависимости Poetry
+│   ├── domain/                 # Доменный слой: чистые сущности, value-объекты, бизнес-правила
+│   │   ├── models.py           # Item, Category, ItemCharacteristic, ItemStock, DealType, ItemStatus, UserRole
+│   │   └── exceptions.py       # DomainError, ItemNotFoundError, PermissionDeniedError, etc.
+│   ├── application/            # Слой сценариев использования (Use Cases) и абстракций
+│   │   ├── interfaces.py       # ItemRepositoryInterface, CategoryRepositoryInterface, CacheServiceInterface
+│   │   ├── services.py         # CatalogService (оркестрация бизнес-логики, кэш, права доступа)
+│   │   ├── book_types.py       # DTO и доменные типы для базы описаний и распознавания по фото
+│   │   └── recommendations.py  # Ранжирование персональных рекомендаций
+│   ├── infrastructure/         # Инфраструктурный слой: внешние зависимости
+│   │   ├── db/                 # SQLAlchemy модели (в т.ч. UploadedImageModel), сессии
+│   │   ├── cache/              # Redis клиент (RedisCacheService), TTL
+│   │   ├── repositories/       # ItemRepository, CategoryRepository, BookRepository, RecommendationRepository, ScanAccess
+│   │   ├── book_vision.py      # Распознавание обложки/выходных данных через Gemini и сжатие миниатюр
+│   │   ├── book_import.py      # Импорт библиографий и аннотаций (Open Library, DOAB, Wikidata, Wikipedia)
+│   │   └── book_sources.py     # Парсеры внешних источников описаний книг
+│   ├── presentation/           # Слой представления HTTP (FastAPI, Pydantic DTOs)
+│   │   ├── schemas.py          # Pydantic схемы запросов и ответов
+│   │   ├── routers.py          # /catalog/items, /catalog/regions, /catalog/categories, /catalog/moderation/items
+│   │   ├── book_routes.py      # /catalog/book-descriptions/*, /catalog/images/{image_id}, /catalog/internal/scan-grants*
+│   │   └── recommendation_routes.py # /catalog/recommendations, /catalog/recommendations/views
+│   ├── core/                   # Конфигурация, DI, глобальные обработчики ошибок
+│   │   ├── config.py           # Pydantic Settings (.env / env vars)
+│   │   ├── dependencies.py     # DI провайдеры сессий, репозиториев, ролевой проверки
+│   │   └── exceptions.py       # Маппинг доменных исключений в HTTP коды
+│   ├── book_admin.py           # CLI-утилита импорта описаний и выдачи тестовых прав сканирования
+│   ├── recommendation_admin.py # CLI-обслуживание рекомендаций
+│   └── main.py                 # Точка входа FastAPI приложения
+├── migrations/                 # Alembic миграции 001–007 (каталог, описания, рекомендации, категории, deal_type/region, uploaded_images)
+├── scripts/                    # Скрипты импорта тестовых подборок
+├── tests/                      # Модульные и интеграционные тесты (pytest, httpx, aiosqlite)
+├── Dockerfile                  # Docker образ
+└── pyproject.toml              # Зависимости Poetry
 ```
+
+## Конфигурация
+
+Переменные окружения (см. `app/core/config.py`):
+
+- `PORT` — HTTP-порт сервиса внутри контейнера/локально (по умолчанию `5000`, в Docker пробрасывается как `${CATALOG_SERVICE_PORT:-8082}:5000`);
+- `DEBUG` — режим отладки и автоперезагрузки (по умолчанию `false`);
+- `CATALOG_DB_HOST`, `CATALOG_DB_PORT`, `CATALOG_DB_USER`, `CATALOG_DB_PASSWORD`, `CATALOG_DB_NAME` или `DATABASE_URL` — параметры PostgreSQL;
+- `REDIS_HOST`, `REDIS_PORT`, `REDIS_DB` или `REDIS_URL`, `REDIS_CACHE_TTL_SECONDS` (по умолчанию `120`) — параметры кэша Redis;
+- `GEMINI_API_KEY`, `GEMINI_BOOK_MODEL` (по умолчанию `gemini-3.5-flash-lite`) — ключ и модель Gemini для распознавания книг и генерации аннотации по фото;
+- `ALLOW_TEST_SCAN_GRANTS` (по умолчанию `false`) — разрешение выдачи тестовых прав сканирования через CLI.
 
 ## Ролевая модель и проверка прав
 
@@ -42,15 +63,21 @@ Gateway пробрасывает заголовки `X-User-Id` и `X-User-Role`
 
 ## Эндпоинты API
 
+Контракт: `contracts/catalog/openapi.yaml`.
+
 ### Публичные ручки
-- `GET /catalog/items` — список опубликованных (`APPROVED`) товаров с пагинацией (`page`, `size`), фильтрами (`category_id`, `min_price`, `max_price`) и поиском (`search`).
-- `GET /catalog/items/{id}` — подробная карточка товара (характеристики, остаток, категория). Сначала читается из Redis; при отсутствии читается из PostgreSQL и сохраняется в Redis на 2 минуты.
+- `GET /catalog/items` — список опубликованных (`APPROVED`) товаров с пагинацией (`page`, `size`), фильтрами (`category_id`, `min_price`, `max_price`, `condition`, `publisher`, `year_from`, `year_to`, `region`, `deal_type`, `genre`), сортировкой (`sort`: `price_asc`, `price_desc`, `condition`) и полнотекстовым поиском (`search`). Поддерживаемые типы сделки (`deal_type`): `GIVEAWAY`, `EXCHANGE_PERMANENT`, `EXCHANGE_TEMPORARY`, `EXCHANGE_OR_SELL`, `SELL_ONLY`.
+- `GET /catalog/items/{id}` — подробная карточка товара (характеристики, остаток, категория, `deal_type`, `region`, `genre`, `description_attribution`). Сначала читается из Redis; при отсутствии читается из PostgreSQL и сохраняется в Redis на 2 минуты.
 - `POST /catalog/items/batch` — пакетное получение товаров по списку ID (для Сервиса Корзины, с флагом доступности `available`).
-- `GET /catalog/categories` — список категорий книг.
+- `GET /catalog/regions` — список регионов, в которых есть одобренные книги.
+- `GET /catalog/categories` — список категорий книг (стандартные категории засеваются миграцией `005_seed_default_categories`).
+- `POST /catalog/categories` — создание новой категории.
+- `GET /catalog/images/{image_id}` — выдача сохранённой JPEG-миниатюры обложки (`Cache-Control: public, max-age=86400`), созданной при распознавании книги по фото.
+- `GET /catalog/book-descriptions/authors`, `GET /catalog/book-descriptions/titles`, `GET /catalog/book-descriptions/genres` — автодополнение и справочники авторов, названий и жанров из общей базы описаний.
 - `GET /health` — проверка работоспособности сервиса.
 
 ### Ручки Продавца
-- `POST /catalog/items` — создание товара (`X-User-Role: SELLER`, `X-User-Id`). Статус: `PENDING`.
+- `POST /catalog/items` — создание товара (`X-User-Role: SELLER`, `X-User-Id`). Поддерживает `deal_type`, `region`, `price >= 0` (0 для даром/обмена), `description_source_id`. Статус: `PENDING`.
 - `PUT /catalog/items/{id}` — редактирование своего товара (сбрасывает кэш в Redis).
 - `DELETE /catalog/items/{id}` — удаление своего товара (сбрасывает кэш в Redis).
 
@@ -59,6 +86,14 @@ Gateway пробрасывает заголовки `X-User-Id` и `X-User-Role`
 - `PATCH /catalog/items/{id}/status` — изменение статуса (`APPROVED`, `REJECTED`, `BLOCKED`). Требует `X-User-Role: MODERATOR`. Сбрасывает кэш в Redis.
 - `PUT /catalog/items/{id}` — редактирование любого товара модератором.
 - `DELETE /catalog/items/{id}` — удаление любого товара модератором.
+
+### Персональные рекомендации
+- `GET /catalog/recommendations` — персональная подборка доступных книг на основе недавних просмотров и публикаций пользователя (`X-User-Id` пробрасывается API Gateway, ответ с заголовком `Cache-Control: private, no-store`).
+- `POST /catalog/recommendations/views` — регистрация просмотра опубликованной книги (`{"item_id": ...}`, возвращает `204 No Content`).
+
+### Внутренние ручки (для Payment Service)
+- `GET /catalog/internal/scan-grants/{seller_id}` — просмотр активных прав продавца на распознавание книг по фото.
+- `POST /catalog/internal/scan-grants` — идемпотентная выдача пакета или подписки на распознавание (`reference`, `capacity`, `expires_at`) после оплаты через ЮKassa в `payment-service`.
 
 ## Полнотекстовый поиск PostgreSQL
 
@@ -86,7 +121,7 @@ poetry run python -m app.main
 
 ## Общая база описаний книг
 
-Ручной поиск, редактирование и отправка описания на модерацию бесплатны. Поиск возвращает сведения об издании и готовую аннотацию, если она есть. Распознавание фото использует отдельное право продавца. Платёжный API ЮKassa подключается отдельно.
+Ручной поиск, редактирование и отправка описания на модерацию бесплатны. Поиск возвращает сведения об издании и готовую аннотацию, если она есть. Распознавание фото использует отдельное право продавца; пакеты и подписки оплачиваются через `payment-service` (ЮKassa), который начисляет квоту через `/catalog/internal/scan-grants`.
 
 ### PostgreSQL и импорт
 
@@ -139,7 +174,7 @@ curl -H "Authorization: Bearer $SELLER_TOKEN" \
 - `GET /catalog/book-descriptions/editions/{edition_id}` открывает результат ручного поиска. Ответ может содержать метаданные без аннотации.
 - `POST /catalog/book-descriptions` принимает `book`, `description`, необязательный `language` и `source_description_id` при использовании текста из базы. Чтобы привязать заявку к выбранному результату поиска, передайте его `edition_id`. `GET /catalog/moderation/book-descriptions` возвращает очередь. `PATCH /catalog/moderation/book-descriptions/{id}` принимает `{"state":"approved"}` или `{"state":"rejected"}`. Одобренная редакция заменяет активный текст того же языка с сохранением старых ссылок на источник.
 - При подстановке найденного текста в `POST /catalog/items` или `PUT /catalog/items/{id}` передайте `description_id` из ответа базы в поле `description_source_id` вместе с текстом. Catalog Service сохраняет источник и отметку о редактировании. При отображении аннотации используйте `description_attribution` для вывода ссылки на статью, ссылки на лицензию и отметки об изменениях.
-- `GET /catalog/book-descriptions/usage` возвращает остатки действующих прав и даты истечения. Для распознавания нужны `GEMINI_API_KEY` и доступное право. Модель задаётся в `GEMINI_BOOK_MODEL`. Допускается от одного до трёх JPEG, PNG или WebP суммарно до 8 МиБ. Фото без книги и нечитаемые фото возвращают подсказку и освобождают право. Повтор с исходным ключом и фото возвращает сохранённый результат. Для новой попытки после ошибки используйте новый ключ.
+- `GET /catalog/book-descriptions/usage` возвращает остатки действующих прав и даты истечения. Для распознавания нужны `GEMINI_API_KEY` и доступное право. Модель задаётся в `GEMINI_BOOK_MODEL`. Допускается от одного до трёх JPEG, PNG или WebP суммарно до 8 МиБ. При успешном распознавании сохраняется миниатюра обложки в таблицу `uploaded_images` (миграция `007_add_uploaded_images`), а в `BookResult.cover_image_url` возвращается путь `/catalog/images/{image_id}`. Фото без книги и нечитаемые фото возвращают подсказку и освобождают право. Повтор с исходным ключом и фото возвращает сохранённый результат. Для новой попытки после ошибки используйте новый ключ.
 
 Для тестовой выдачи права включите `ALLOW_TEST_SCAN_GRANTS=true` только в отдельной тестовой среде. Разовое право выдаётся без даты истечения. Для проверки подписки укажите число использований и `--expires-at` с часовым поясом.
 
