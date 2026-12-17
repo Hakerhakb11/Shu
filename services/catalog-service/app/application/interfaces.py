@@ -30,6 +30,7 @@ class ItemRepositoryInterface(ABC):
         publisher: str | None = None,
         year_from: int | None = None,
         year_to: int | None = None,
+        sort: str | None = None,
         region: str | None = None,
         deal_types: list[DealType] | None = None,
         genre: str | None = None,

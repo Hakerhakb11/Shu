@@ -2,9 +2,11 @@
 
 import asyncio
 import hashlib
+import html
 from datetime import datetime
 from typing import Annotated
 
+import httpx
 from fastapi import APIRouter, Depends, Header, Query, Request
 from pydantic import BaseModel, ValidationError
 from sqlalchemy import text
@@ -22,6 +24,8 @@ from app.application.book_types import (
     ModerationDecision,
     ModerationEntry,
     Suggestion,
+    normalize,
+    normalize_isbn,
 )
 from app.core.config import settings
 from app.core.dependencies import get_db_session, require_moderator_role, require_seller_role
@@ -57,9 +61,29 @@ async def authors(
 ) -> list[str]:
     result = await session.execute(
         text("""
-            SELECT name FROM book_authors
-            WHERE (CAST(:query AS TEXT) IS NULL OR name ILIKE '%' || CAST(:query AS TEXT) || '%')
+            SELECT DISTINCT metadata_json ->> 'author' AS name FROM book_editions
+            WHERE metadata_json ->> 'author' IS NOT NULL
+              AND (
+                CAST(:query AS TEXT) IS NULL
+                OR metadata_json ->> 'author' ILIKE '%' || CAST(:query AS TEXT) || '%'
+              )
             ORDER BY name LIMIT 100
+        """), {"query": query.strip() if query else None}
+    )
+    return [html.unescape(row[0]).strip() for row in result if row[0]]
+
+
+@router.get("/book-descriptions/titles")
+async def titles(
+    session: Session, query: Annotated[str | None, Query(max_length=255)] = None
+) -> list[str]:
+    result = await session.execute(
+        text("""
+            SELECT DISTINCT metadata_json ->> 'title' AS title FROM book_editions
+            WHERE metadata_json ->> 'title' IS NOT NULL
+              AND CAST(:query AS TEXT) IS NOT NULL
+              AND metadata_json ->> 'title' ILIKE '%' || CAST(:query AS TEXT) || '%'
+            ORDER BY title LIMIT 50
         """), {"query": query.strip() if query else None}
     )
     return [row[0] for row in result]
@@ -67,13 +91,15 @@ async def authors(
 
 @router.get("/book-descriptions/genres")
 async def genres(session: Session) -> list[str]:
-    result = await session.execute(text("""
-        SELECT DISTINCT value
-        FROM book_editions, jsonb_array_elements_text(metadata_json::jsonb -> 'genres') AS value
-        WHERE value <> ''
-        ORDER BY value LIMIT 500
-    """))
-    return [row[0] for row in result]
+    result = await session.execute(
+        text("""
+            SELECT DISTINCT value
+            FROM book_editions, jsonb_array_elements_text(metadata_json::jsonb -> 'genres') AS value
+            WHERE value <> ''
+            ORDER BY value LIMIT 500
+        """)
+    )
+    return list(result.scalars())
 
 
 class UploadTooLarge(MultiPartException):
@@ -220,28 +246,72 @@ async def recognize(
     if status == "needs_more_info" or book is None:
         return Suggestion(status="needs_more_info", hint=RETAKE)
     try:
-        existing = await BookRepository(session).lookup(book)
+        repository = BookRepository(session)
+        existing = await repository.lookup(book)
+        local_match = False
+        if existing is None and book.title and book.author and len(normalize(book.title)) >= 2:
+            candidates = await repository.search(book.title, book.author, limit=20)
+            local_match = any(
+                normalize(candidate.book.title or "") == normalize(book.title)
+                and normalize(candidate.book.author or "") == normalize(book.author)
+                for candidate in candidates
+            )
     except BookError as exc:
         if exc.code != "AMBIGUOUS_EDITION":
             raise
         return Suggestion(status="needs_more_info", hint=RETAKE)
     finally:
         await session.rollback()
-    if existing is not None and existing.description:
-        return Suggestion(status="library", result=existing)
     if existing is not None:
         metadata = existing.book.model_dump(exclude_none=True)
         book = book.model_copy(update=metadata)
-    description = await vision.annotate(book, facts)
-    if not description:
-        return Suggestion(status="needs_more_info", result=BookResult(book=book), hint=RETAKE)
+    if not book.title or not book.author:
+        return Suggestion(status="needs_more_info", hint=RETAKE)
+    if existing is not None and existing.description:
+        return Suggestion(status="library", result=existing.model_copy(update={"book": book}))
+    if existing is None and not local_match and not await external_match(book):
+        return Suggestion(status="needs_more_info", hint=RETAKE)
+    try:
+        async with asyncio.timeout(12):
+            description = await vision.annotate(book, facts)
+    except (BookError, TimeoutError):
+        description = None
     return Suggestion(
         status="generated",
+        hint=None if description else "Книга найдена. Добавьте аннотацию вручную.",
         result=BookResult(
             edition_id=existing.edition_id if existing else None,
             book=book,
             description=description,
         ),
+    )
+
+
+async def external_match(book: BookMetadata) -> bool:
+    try:
+        async with httpx.AsyncClient(timeout=8) as client:
+            response = await client.get(
+                "https://openlibrary.org/search.json",
+                params={
+                    "title": book.title,
+                    "author": book.author,
+                    "fields": "title,author_name,isbn",
+                    "limit": 10,
+                },
+            )
+            response.raise_for_status()
+            documents = response.json().get("docs", [])
+    except (httpx.HTTPError, ValueError, AttributeError):
+        return False
+    title = normalize(book.title or "")
+    author = normalize(book.author or "")
+    return any(
+        (book.isbn and any(normalize_isbn(isbn) == book.isbn for isbn in item.get("isbn", [])))
+        or (
+            normalize(item.get("title") or "") == title
+            and any(normalize(name) == author for name in item.get("author_name", []))
+        )
+        for item in documents
     )
 
 

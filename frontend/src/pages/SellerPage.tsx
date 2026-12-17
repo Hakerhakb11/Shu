@@ -25,6 +25,8 @@ export function SellerPage() {
   const [publishedBooks, setPublishedBooks] = useState<BookListItem[]>([]);
   const [authors, setAuthors] = useState<string[]>([]);
   const [genres, setGenres] = useState<string[]>([]);
+  const [titles, setTitles] = useState<string[]>([]);
+  const [titleMenuOpen, setTitleMenuOpen] = useState(false);
   const [authorMenuOpen, setAuthorMenuOpen] = useState(false);
   const [genreMenuOpen, setGenreMenuOpen] = useState(false);
   const [recentCreated, setRecentCreated] = useState<BookDetail[]>([]);
@@ -97,6 +99,21 @@ export function SellerPage() {
   }, [loadData]);
 
   useEffect(() => () => scanRequest.current?.abort(), []);
+
+  useEffect(() => {
+    setTitles([]);
+    if (!titleMenuOpen || scanning || title.trim().length < 2) return;
+    let active = true;
+    const timer = window.setTimeout(() => {
+      catalogApi.getBookTitles(title).then((options) => {
+        if (active) setTitles(options);
+      }).catch(() => {});
+    }, 250);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [title, titleMenuOpen, scanning]);
 
   const clearScan = () => {
     setPhotos([]);
@@ -412,25 +429,40 @@ export function SellerPage() {
                 <label htmlFor="seller-title" className="block text-sm font-semibold text-ink">
                   Название
                 </label>
-                <div className="relative">
-                  <input
-                    id="seller-title"
-                    required
-                    readOnly={scanning}
-                    value={title}
-                    onChange={(e) => setTitle(e.target.value)}
-                    placeholder="Например, Мастер и Маргарита"
-                    className={title ? 'pr-10' : ''}
-                  />
-                  {title && !scanning && (
-                    <button
-                      type="button"
-                      aria-label="Очистить название"
-                      onClick={() => setTitle('')}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 rounded-full p-1 text-muted hover:bg-black/5 hover:text-ink cursor-pointer"
-                    >
-                      <X className="h-4 w-4" />
-                    </button>
+                <div className="suggestion-field" onBlur={(event) => {
+                  if (!event.currentTarget.contains(event.relatedTarget)) setTitleMenuOpen(false);
+                }}>
+                  <div className="relative">
+                    <input
+                      id="seller-title"
+                      required
+                      readOnly={scanning}
+                      value={title}
+                      onFocus={() => setTitleMenuOpen(true)}
+                      onChange={(e) => setTitle(e.target.value)}
+                      placeholder="Например, Мастер и Маргарита"
+                      className={title ? 'pr-10' : ''}
+                    />
+                    {title && !scanning && (
+                      <button
+                        type="button"
+                        aria-label="Очистить название"
+                        onClick={() => setTitle('')}
+                        className="absolute right-3 top-1/2 -translate-y-1/2 rounded-full p-1 text-muted hover:bg-black/5 hover:text-ink cursor-pointer"
+                      >
+                        <X className="h-4 w-4" />
+                      </button>
+                    )}
+                  </div>
+                  {titleMenuOpen && titles.length > 0 && !scanning && (
+                    <div className="suggestion-menu">
+                      {titles.map((item) => (
+                        <button type="button" key={item} onClick={() => {
+                          setTitle(item);
+                          setTitleMenuOpen(false);
+                        }}>{item}</button>
+                      ))}
+                    </div>
                   )}
                 </div>
               </div>

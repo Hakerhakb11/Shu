@@ -10,13 +10,22 @@ import type { BookListItem, Category, DealType, PaginatedBooks } from '../types'
 
 const filterFields = [
   ['search', 'Название или автор', 'search'],
-  ['condition', 'Состояние', 'text'],
+  ['condition', 'Состояние', 'condition'],
   ['publisher', 'Издательство', 'text'],
   ['min_price', 'Цена от', 'number'],
   ['max_price', 'Цена до', 'number'],
-  ['year_from', 'Год от', 'number'],
-  ['year_to', 'Год до', 'number'],
+  ['year_from', 'Год от', 'year'],
+  ['year_to', 'Год до', 'year'],
+  ['sort', 'Сортировка', 'sort'],
 ] as const;
+
+const currentYear = new Date().getFullYear();
+const years = Array.from({ length: currentYear - 1899 }, (_, index) => String(currentYear - index));
+const selectOptions = {
+  condition: [['', 'Любое'], ['Новое', 'Новое'], ['Б/у', 'Б/у']],
+  year: [['', 'Любой год'], ...years.map((year) => [year, year])],
+  sort: [['', 'По умолчанию'], ['price_asc', 'Сначала дешевле'], ['price_desc', 'Сначала дороже'], ['condition', 'По состоянию']],
+};
 
 export function CatalogPage({
   cartQuantities,
@@ -96,6 +105,7 @@ export function CatalogPage({
       publisher: applied.get('publisher') ?? undefined,
       year_from: number('year_from'),
       year_to: number('year_to'),
+      sort: applied.get('sort') ?? undefined,
       region: applied.get('region') ?? undefined,
       genre: applied.get('genre') ?? undefined,
       deal_type: selectedDeals.length > 0 ? selectedDeals : undefined,
@@ -250,14 +260,26 @@ export function CatalogPage({
         <button type="button" className="btn btn-secondary mobile-filters" aria-expanded={filtersOpen}
           aria-controls="catalog-filters" onClick={() => setFiltersOpen(!filtersOpen)}>Фильтры</button>
         <form id="catalog-filters" className={filtersOpen ? 'catalog-filters is-open' : 'catalog-filters'} onSubmit={submit}>
-          {filterFields.map(([name, label, type]) => (
-            <label key={name}>{label}
-              <input type={type} value={draft.get(name) ?? ''} onChange={(event) => change(name, event.target.value)}
-                min={type === 'number' ? (name.startsWith('year') ? 1 : 0) : undefined}
-                max={name.startsWith('year') ? 9999 : undefined}
-                step={name.includes('price') ? 'any' : undefined} />
-            </label>
-          ))}
+          {filterFields.map(([name, label, type]) => {
+            const value = draft.get(name) ?? '';
+            const isSelect = type === 'condition' || type === 'year' || type === 'sort';
+            const options = isSelect ? selectOptions[type] : [];
+            return (
+              <label key={name}>{label}
+                {isSelect ? (
+                  <select value={value} onChange={(event) => change(name, event.target.value)}>
+                    {value && !options.some(([key]) => key === value) && <option value={value}>{value}</option>}
+                    {options.map(([key, title]) => <option key={key} value={key}>{title}</option>)}
+                  </select>
+                ) : (
+                  <input type={type} value={value} onChange={(event) => change(name, event.target.value)}
+                    min={type === 'number' ? 0 : undefined}
+                    step={type === 'number' ? '0.01' : undefined}
+                    placeholder={type === 'number' ? '₽' : undefined} />
+                )}
+              </label>
+            );
+          })}
           <label>Жанр
             <input
               type="text"

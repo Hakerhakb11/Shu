@@ -143,6 +143,7 @@ class ItemRepository(ItemRepositoryInterface):
         publisher: str | None = None,
         year_from: int | None = None,
         year_to: int | None = None,
+        sort: str | None = None,
         region: str | None = None,
         deal_types: list[DealType] | None = None,
         genre: str | None = None,
@@ -258,6 +259,19 @@ class ItemRepository(ItemRepositoryInterface):
 
         # Pagination & sorting
         offset = (page - 1) * size
+        if sort == "price_asc":
+            stmt = stmt.order_by(ItemModel.price.asc())
+        elif sort == "price_desc":
+            stmt = stmt.order_by(ItemModel.price.desc())
+        elif sort == "condition":
+            condition_column = _latest_characteristic(CONDITION_KEYS, sqlite=sqlite)
+            stmt = stmt.order_by(
+                case(
+                    (_matches_text(condition_column, "Новое", substring=False, sqlite=sqlite), 0),
+                    (_matches_text(condition_column, "Б/у", substring=False, sqlite=sqlite), 1),
+                    else_=2,
+                )
+            )
         stmt = stmt.order_by(ItemModel.id.desc()).offset(offset).limit(size)
 
         result = await self.session.execute(stmt)

@@ -355,7 +355,9 @@ async def test_marketplace_edition_metadata_filters_and_legacy_updates(client: A
     category = await client.post("/catalog/categories", json={"name": "Книги", "slug": "books"})
     category_id = category.json()["id"]
 
-    async def create(title: str, values: list[tuple[str, str]], approve: bool = True) -> int:
+    async def create(
+        title: str, values: list[tuple[str, str]], approve: bool = True, price: int = 100
+    ) -> int:
         response = await client.post(
             "/catalog/items",
             headers=seller,
@@ -364,7 +366,7 @@ async def test_marketplace_edition_metadata_filters_and_legacy_updates(client: A
                 "author": "Автор",
                 "description": "Рассказ о загадочных страницах",
                 "category_id": category_id,
-                "price": 100,
+                "price": price,
                 "stock": 0,
                 "characteristics": [{"name": name, "value": value} for name, value in values],
             },
@@ -398,6 +400,19 @@ async def test_marketplace_edition_metadata_filters_and_legacy_updates(client: A
     assert [item["id"] for item in response.json()["items"]] == [missing, invalid, second, first]
     assert response.json()["items"][0]["condition"] is None
     assert response.json()["items"][1]["year"] is None
+
+    cheap = await create("Дешёвая книга", [("condition", "Б/у")], price=10)
+    expensive = await create("Дорогая книга", [("condition", "Новое")], price=500)
+    for sort, expected in {
+        "price_asc": (cheap, missing),
+        "price_desc": (expensive, missing),
+        "condition": (expensive, cheap),
+    }.items():
+        for page, item_id in enumerate(expected, start=1):
+            sorted_page = await client.get(
+                "/catalog/items", params={"sort": sort, "page": page, "size": 1}
+            )
+            assert [item["id"] for item in sorted_page.json()["items"]] == [item_id]
 
     filters = {
         "condition": "\vотличНОЕ\n",
