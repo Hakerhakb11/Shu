@@ -2,7 +2,7 @@
 
 import os
 
-from pydantic import computed_field
+from pydantic import SecretStr, computed_field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -34,6 +34,9 @@ class Settings(BaseSettings):
     REDIS_DB: int = 0
     REDIS_URL: str | None = None
     REDIS_CACHE_TTL_SECONDS: int = 120
+    OPENAI_API_KEY: SecretStr | None = None
+    OPENAI_BOOK_MODEL: str = "gpt-5.4-mini"
+    ALLOW_TEST_SCAN_GRANTS: bool = False
 
     @computed_field  # type: ignore[prop-decorator]
     @property

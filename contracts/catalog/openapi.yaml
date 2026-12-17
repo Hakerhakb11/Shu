@@ -75,6 +75,52 @@ paths:
           description: Полнотекстовый поиск по названию/автору
           title: Search
         description: Полнотекстовый поиск по названию/автору
+      - name: condition
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            maxLength: 255
+          - type: 'null'
+          description: Физическое состояние экземпляра
+          title: Condition
+        description: Физическое состояние экземпляра
+      - name: publisher
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            maxLength: 255
+          - type: 'null'
+          description: Подстрока названия издательства
+          title: Publisher
+        description: Подстрока названия издательства
+      - name: year_from
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: integer
+            maximum: 9999
+            minimum: 1
+          - type: 'null'
+          description: Год издания от (включительно)
+          title: Year From
+        description: Год издания от (включительно)
+      - name: year_to
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: integer
+            maximum: 9999
+            minimum: 1
+          - type: 'null'
+          description: Год издания до (включительно)
+          title: Year To
+        description: Год издания до (включительно)
       responses:
         '200':
           description: Successful Response
@@ -510,6 +556,593 @@ paths:
                   type: string
                 type: object
                 title: Response Health Check Health Get
+  /catalog/book-descriptions/lookup:
+    get:
+      tags:
+      - Book descriptions
+      summary: Lookup
+      operationId: lookup_catalog_book_descriptions_lookup_get
+      parameters:
+      - name: isbn
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            maxLength: 32
+          - type: 'null'
+          title: Isbn
+      - name: title
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            maxLength: 255
+          - type: 'null'
+          title: Title
+      - name: author
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            maxLength: 255
+          - type: 'null'
+          title: Author
+      - name: publisher
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            maxLength: 255
+          - type: 'null'
+          title: Publisher
+      - name: year
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: integer
+            maximum: 9999
+            minimum: 1
+          - type: 'null'
+          title: Year
+      - name: X-User-Role
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-User-Role
+      - name: X-User-Id
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-User-Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookResult'
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Forbidden
+        '422':
+          description: Некорректный запрос
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Found
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Conflict
+  /catalog/book-descriptions/search:
+    get:
+      tags:
+      - Book descriptions
+      summary: Search
+      operationId: search_catalog_book_descriptions_search_get
+      parameters:
+      - name: title
+        in: query
+        required: true
+        schema:
+          type: string
+          minLength: 2
+          maxLength: 255
+          title: Title
+      - name: author
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            maxLength: 255
+          - type: 'null'
+          title: Author
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 50
+          minimum: 1
+          default: 20
+          title: Limit
+      - name: offset
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 5000
+          minimum: 0
+          default: 0
+          title: Offset
+      - name: X-User-Role
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-User-Role
+      - name: X-User-Id
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-User-Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/BookCandidate'
+                title: Response Search Catalog Book Descriptions Search Get
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Forbidden
+        '422':
+          description: Некорректный запрос
+  /catalog/book-descriptions/editions/{edition_id}:
+    get:
+      tags:
+      - Book descriptions
+      summary: Edition
+      operationId: edition_catalog_book_descriptions_editions__edition_id__get
+      parameters:
+      - name: edition_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Edition Id
+      - name: X-User-Role
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-User-Role
+      - name: X-User-Id
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-User-Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookResult'
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Forbidden
+        '422':
+          description: Некорректный запрос
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Found
+  /catalog/book-descriptions:
+    post:
+      tags:
+      - Book descriptions
+      summary: Submit
+      operationId: submit_catalog_book_descriptions_post
+      parameters:
+      - name: X-User-Role
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-User-Role
+      - name: X-User-Id
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-User-Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DescriptionSubmission'
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ModerationEntry'
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Forbidden
+        '422':
+          description: Некорректный запрос
+  /catalog/moderation/book-descriptions:
+    get:
+      tags:
+      - Book descriptions
+      summary: Pending
+      operationId: pending_catalog_moderation_book_descriptions_get
+      parameters:
+      - name: after
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 0
+          default: 0
+          title: After
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 100
+          minimum: 1
+          default: 20
+          title: Limit
+      - name: X-User-Role
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-User-Role
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ModerationEntry'
+                title: Response Pending Catalog Moderation Book Descriptions Get
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Forbidden
+        '422':
+          description: Некорректный запрос
+  /catalog/moderation/book-descriptions/{description_id}:
+    patch:
+      tags:
+      - Book descriptions
+      summary: Decide
+      operationId: decide_catalog_moderation_book_descriptions__description_id__patch
+      parameters:
+      - name: description_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Description Id
+      - name: X-User-Role
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-User-Role
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ModerationDecision'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ModerationEntry'
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Forbidden
+        '422':
+          description: Некорректный запрос
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Found
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Conflict
+  /catalog/book-descriptions/usage:
+    get:
+      tags:
+      - Book descriptions
+      summary: Usage
+      operationId: usage_catalog_book_descriptions_usage_get
+      parameters:
+      - name: X-User-Role
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-User-Role
+      - name: X-User-Id
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-User-Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ScanAllowance'
+                title: Response Usage Catalog Book Descriptions Usage Get
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Forbidden
+        '422':
+          description: Некорректный запрос
+  /catalog/book-descriptions/suggest:
+    post:
+      tags:
+      - Book descriptions
+      summary: Suggest
+      operationId: suggest_catalog_book_descriptions_suggest_post
+      parameters:
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          pattern: ^[!-~]{1,128}$
+          title: Idempotency-Key
+      - name: X-User-Role
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-User-Role
+      - name: X-User-Id
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-User-Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Suggestion'
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Forbidden
+        '422':
+          description: Некорректный запрос
+        '402':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Payment Required
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Conflict
+        '413':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Request Entity Too Large
+        '415':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unsupported Media Type
+        '429':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Too Many Requests
+        '502':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Gateway
+        '503':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Service Unavailable
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required:
+              - photos
+              properties:
+                photos:
+                  type: array
+                  minItems: 1
+                  maxItems: 3
+                  items:
+                    type: string
+                    format: binary
+  /catalog/recommendations:
+    get:
+      tags:
+      - Recommendations
+      summary: Get Recommendations
+      description: Send a Bearer JWT to API Gateway. X-User-Id is a trusted internal header
+        set by Gateway after JWT verification.
+      operationId: get_recommendations_catalog_recommendations_get
+      parameters:
+      - name: X-User-Id
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-User-Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecommendationResponse'
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: private, no-store
+        '401':
+          description: Authentication required
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /catalog/recommendations/views:
+    post:
+      tags:
+      - Recommendations
+      summary: Record Recommendation View
+      description: Send a Bearer JWT to API Gateway. X-User-Id is a trusted internal header
+        set by Gateway after JWT verification.
+      operationId: record_recommendation_view_catalog_recommendations_views_post
+      parameters:
+      - name: X-User-Id
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-User-Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RecommendationViewRequest'
+      responses:
+        '204':
+          description: Successful Response
+        '401':
+          description: Authentication required
+        '404':
+          description: Published listing not found
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
 components:
   schemas:
     BatchItemResponse:
@@ -686,6 +1319,12 @@ components:
           minLength: 1
           title: Description
           description: Описание состояния и содержания
+        description_source_id:
+          anyOf:
+          - type: integer
+            exclusiveMinimum: 0.0
+          - type: 'null'
+          title: Description Source Id
         price:
           type: number
           exclusiveMinimum: 0.0
@@ -752,6 +1391,21 @@ components:
         stock:
           type: integer
           title: Stock
+        condition:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Condition
+        publisher:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Publisher
+        year:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Year
       type: object
       required:
       - id
@@ -777,6 +1431,10 @@ components:
         description:
           type: string
           title: Description
+        description_attribution:
+          anyOf:
+          - $ref: '#/components/schemas/DescriptionAttribution'
+          - type: 'null'
         price:
           type: number
           title: Price
@@ -797,6 +1455,21 @@ components:
         stock:
           type: integer
           title: Stock
+        condition:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Condition
+        publisher:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Publisher
+        year:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Year
         characteristics:
           items:
             $ref: '#/components/schemas/CharacteristicResponse'
@@ -871,6 +1544,12 @@ components:
             minLength: 1
           - type: 'null'
           title: Description
+        description_source_id:
+          anyOf:
+          - type: integer
+            exclusiveMinimum: 0.0
+          - type: 'null'
+          title: Description Source Id
         price:
           anyOf:
           - type: number
@@ -955,6 +1634,293 @@ components:
       - msg
       - type
       title: ValidationError
+    BookCandidate:
+      properties:
+        edition_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Edition Id
+        book:
+          $ref: '#/components/schemas/BookMetadata'
+      type: object
+      required:
+      - book
+      title: BookCandidate
+    BookMetadata:
+      properties:
+        title:
+          anyOf:
+          - type: string
+            maxLength: 255
+            minLength: 1
+          - type: 'null'
+          title: Title
+        author:
+          anyOf:
+          - type: string
+            maxLength: 255
+            minLength: 1
+          - type: 'null'
+          title: Author
+        isbn:
+          anyOf:
+          - type: string
+            maxLength: 32
+          - type: 'null'
+          title: Isbn
+        publisher:
+          anyOf:
+          - type: string
+            maxLength: 255
+            minLength: 1
+          - type: 'null'
+          title: Publisher
+        year:
+          anyOf:
+          - type: integer
+            maximum: 9999.0
+            minimum: 1.0
+          - type: 'null'
+          title: Year
+        pages:
+          anyOf:
+          - type: integer
+            maximum: 100000.0
+            exclusiveMinimum: 0.0
+          - type: 'null'
+          title: Pages
+        binding:
+          anyOf:
+          - type: string
+            maxLength: 255
+            minLength: 1
+          - type: 'null'
+          title: Binding
+        language:
+          anyOf:
+          - type: string
+            maxLength: 16
+            pattern: ^[a-z]{2,3}(-[a-zA-Z0-9]{2,8})?$
+          - type: 'null'
+          title: Language
+        genres:
+          items:
+            type: string
+            maxLength: 255
+            minLength: 1
+          type: array
+          maxItems: 50
+          title: Genres
+      additionalProperties: false
+      type: object
+      title: BookMetadata
+    BookResult:
+      properties:
+        edition_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Edition Id
+        book:
+          $ref: '#/components/schemas/BookMetadata'
+        description:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Description
+        description_id:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Description Id
+        attribution:
+          anyOf:
+          - $ref: '#/components/schemas/DescriptionAttribution'
+          - type: 'null'
+      type: object
+      required:
+      - book
+      title: BookResult
+    DescriptionAttribution:
+      properties:
+        source:
+          type: string
+          enum:
+          - doab
+          - wikipedia
+          title: Source
+        source_url:
+          type: string
+          title: Source Url
+        license:
+          type: string
+          enum:
+          - CC0-1.0
+          - CC-BY-SA-4.0
+          title: License
+        license_url:
+          type: string
+          title: License Url
+        language:
+          anyOf:
+          - type: string
+            maxLength: 16
+            pattern: ^[a-z]{2,3}(-[a-zA-Z0-9]{2,8})?$
+          - type: 'null'
+          title: Language
+        modified:
+          type: boolean
+          title: Modified
+          default: false
+      type: object
+      required:
+      - source
+      - source_url
+      - license
+      - license_url
+      title: DescriptionAttribution
+    DescriptionSubmission:
+      properties:
+        book:
+          $ref: '#/components/schemas/BookMetadata'
+        description:
+          type: string
+          maxLength: 12000
+          minLength: 1
+          title: Description
+        language:
+          type: string
+          maxLength: 16
+          pattern: ^[a-z]{2,3}(-[a-zA-Z0-9]{2,8})?$
+          title: Language
+          default: ru
+        edition_id:
+          anyOf:
+          - type: string
+            maxLength: 72
+            minLength: 1
+          - type: 'null'
+          title: Edition Id
+        source_description_id:
+          anyOf:
+          - type: integer
+            exclusiveMinimum: 0.0
+          - type: 'null'
+          title: Source Description Id
+      additionalProperties: false
+      type: object
+      required:
+      - book
+      - description
+      title: DescriptionSubmission
+    ModerationDecision:
+      properties:
+        state:
+          type: string
+          enum:
+          - approved
+          - rejected
+          title: State
+      type: object
+      required:
+      - state
+      title: ModerationDecision
+    ModerationEntry:
+      properties:
+        id:
+          type: integer
+          title: Id
+        state:
+          type: string
+          enum:
+          - pending
+          - approved
+          - rejected
+          title: State
+        book:
+          $ref: '#/components/schemas/BookMetadata'
+        description:
+          type: string
+          title: Description
+        edition_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Edition Id
+        attribution:
+          anyOf:
+          - $ref: '#/components/schemas/DescriptionAttribution'
+          - type: 'null'
+      type: object
+      required:
+      - id
+      - state
+      - book
+      - description
+      title: ModerationEntry
+    ScanAllowance:
+      properties:
+        remaining:
+          type: integer
+          title: Remaining
+        expires_at:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Expires At
+      type: object
+      required:
+      - remaining
+      - expires_at
+      title: ScanAllowance
+    Suggestion:
+      properties:
+        status:
+          type: string
+          enum:
+          - library
+          - generated
+          - unsupported_content
+          - needs_more_info
+          title: Status
+        result:
+          anyOf:
+          - $ref: '#/components/schemas/BookResult'
+          - type: 'null'
+        hint:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Hint
+      type: object
+      required:
+      - status
+      title: Suggestion
+    RecommendationResponse:
+      properties:
+        items:
+          items:
+            $ref: '#/components/schemas/ItemListItemResponse'
+          type: array
+          title: Items
+      type: object
+      required:
+      - items
+      title: RecommendationResponse
+    RecommendationViewRequest:
+      properties:
+        item_id:
+          type: integer
+          maximum: 2147483647.0
+          exclusiveMinimum: 0.0
+          title: Item Id
+      additionalProperties: false
+      type: object
+      required:
+      - item_id
+      title: RecommendationViewRequest
   securitySchemes:
     UserRoleAuth:
       type: apiKey

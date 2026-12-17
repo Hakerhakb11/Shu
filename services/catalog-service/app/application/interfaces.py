@@ -26,6 +26,10 @@ class ItemRepositoryInterface(ABC):
         max_price: float | None = None,
         search: str | None = None,
         status: ItemStatus | None = None,
+        condition: str | None = None,
+        publisher: str | None = None,
+        year_from: int | None = None,
+        year_to: int | None = None,
     ) -> tuple[list[Item], int]:
         """List items with filtering, pagination, and text search."""
 

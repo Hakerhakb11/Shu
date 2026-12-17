@@ -3,7 +3,7 @@ name: shu
 services:
   # api-gateway────────────────────────────────────────────────────────────────────────────
   api-gateway:
-    build: services/api-gateway
+    build: services/api-gateway/api-gateway
     container_name: shu-api-gateway
     ports:
       - "${API_GATEWAY_PORT:-8080}:8080"
@@ -22,8 +22,22 @@ services:
   auth:
     build: services/auth-service
     container_name: shu-auth-service
+    restart: unless-stopped
     ports:
       - "${AUTH_SERVICE_PORT:-8081}:8080"
+    environment:
+      AUTH_DB_URL: jdbc:postgresql://auth-postgres:5432/${AUTH_DB_NAME:-auth_db}
+      AUTH_DB_USER: ${AUTH_DB_USER:-auth_user}
+      AUTH_DB_PASSWORD: ${AUTH_DB_PASSWORD:-auth_password}
+      REDIS_HOST: redis
+      AUTH_COOKIE_SECURE: "${AUTH_COOKIE_SECURE:-false}"
+      AUTH_JWT_PRIVATE_KEY_PEM: ${AUTH_JWT_PRIVATE_KEY_PEM:-}
+      AUTH_JWT_PUBLIC_KEY_PEM: ${AUTH_JWT_PUBLIC_KEY_PEM:-}
+    depends_on:
+      auth-postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
   auth-postgres:
     image: postgres:18
     container_name: shu-auth-postgres
@@ -46,8 +60,21 @@ services:
   catalog:
     build: services/catalog-service
     container_name: shu-catalog-service
+    command: ["sh", "-c", "alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port 5000"]
     ports:
-      - "${CATALOG_SERVICE_PORT:-8082}:5000"
+      - "127.0.0.1:${CATALOG_SERVICE_PORT:-8082}:5000"
+    environment:
+      CATALOG_DB_HOST: catalog-postgres
+      CATALOG_DB_PORT: 5432
+      CATALOG_DB_NAME: ${CATALOG_DB_NAME:-catalog_db}
+      CATALOG_DB_USER: ${CATALOG_DB_USER:-catalog_user}
+      CATALOG_DB_PASSWORD: ${CATALOG_DB_PASSWORD:-catalog_password}
+      REDIS_HOST: redis
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_BOOK_MODEL: ${OPENAI_BOOK_MODEL:-gpt-5.4-mini}
+    depends_on:
+      catalog-postgres:
+        condition: service_healthy
   catalog-postgres:
     image: postgres:18
     container_name: shu-catalog-postgres
@@ -70,8 +97,15 @@ services:
   cart:
     build: services/cart-service
     container_name: shu-cart-service
+    restart: unless-stopped
     ports:
       - "${CART_SERVICE_PORT:-8083}:5000"
+    environment:
+      REDIS_URL: redis://redis:6379/1
+      CATALOG_SERVICE_URL: http://catalog:5000
+    depends_on:
+      redis:
+        condition: service_healthy
   cart-postgres:
     image: postgres:18
     container_name: shu-cart-postgres
@@ -89,6 +123,15 @@ services:
       interval: 10s
       timeout: 5s
       retries: 10
+
+  frontend:
+    build: frontend
+    container_name: shu-frontend
+    restart: unless-stopped
+    ports:
+      - "${FRONTEND_PORT:-3000}:80"
+    depends_on:
+      - api-gateway
 
   redis:
     image: redis:8-alpine
