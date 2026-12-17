@@ -6,5 +6,7 @@ import java.util.UUID;
 public record RegisteredUser(
         UUID id,
         String email,
-        Role role) {
+        Role role,
+        String displayName,
+        String publicId) {
 }

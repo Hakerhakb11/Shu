@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { MessageCircle, Minus, Plus, ShoppingBag } from 'lucide-react';
-import { ApiError, catalogApi, recommendationsApi } from '../api/client';
+import { ApiError, authApi, catalogApi, recommendationsApi } from '../api/client';
 import { formatBookPrice, getDealTypeLabel, isExchangeOnlyDeal } from '../dealTypes';
 import { isEditionCharacteristic } from '../editionCharacteristics';
-import type { BookDetail } from '../types';
+import type { BookDetail, PublicUserProfile } from '../types';
 import { BookCover } from './BookCover';
 import { BookMetadata } from './BookMetadata';
+import { UserAvatar } from './UserAvatar';
 
 interface BookModalProps {
   bookId: number;
@@ -57,6 +58,7 @@ export function BookModal({
   const viewSession = useRef(isRestoringSession ? undefined : recommendationSession);
   const [adding, setAdding] = useState(false);
   const [messaging, setMessaging] = useState(false);
+  const [sellerProfile, setSellerProfile] = useState<PublicUserProfile | null>(null);
 
   useEffect(() => {
     const element = dialog.current;
@@ -79,6 +81,26 @@ export function BookModal({
     });
     return () => { current = false; };
   }, [bookId, retry]);
+
+  useEffect(() => {
+    const sellerId = book?.seller_id;
+    if (!sellerId) {
+      setSellerProfile(null);
+      return;
+    }
+    let active = true;
+    void authApi
+      .getPublicProfile(sellerId)
+      .then((profile) => {
+        if (active) setSellerProfile(profile);
+      })
+      .catch(() => {
+        if (active) setSellerProfile(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [book?.seller_id]);
 
   useEffect(() => {
     if (viewSession.current === undefined && !isRestoringSession) viewSession.current = recommendationSession;
@@ -128,6 +150,17 @@ export function BookModal({
             </div>
             <h2>{book.title}</h2>
             <p className="book-author">{book.author}</p>
+            {sellerProfile && (
+              <div className="mb-2 inline-flex items-center gap-2 rounded-xl bg-field px-3 py-1.5 text-xs">
+                <UserAvatar
+                  name={sellerProfile.displayName}
+                  avatarUrl={sellerProfile.avatarUrl}
+                  size="sm"
+                />
+                <span className="font-semibold text-ink">{sellerProfile.displayName}</span>
+                <span className="font-mono text-[11px] text-muted">{sellerProfile.publicId}</span>
+              </div>
+            )}
             <strong className="book-price-lg">{formatBookPrice(book.price, book.deal_type)}</strong>
             <p className="muted">Остаток: {book.stock}</p>
             <BookMetadata book={book} />

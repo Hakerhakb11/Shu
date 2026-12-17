@@ -37,6 +37,12 @@ paths:
                   enum: [CLIENT, SELLER]
                   default: CLIENT
                   example: CLIENT
+                displayName:
+                  type: string
+                  minLength: 2
+                  maxLength: 100
+                  nullable: true
+                  example: Анна Читатель
       responses:
         '201':
           description: Пользователь успешно зарегистрирован
@@ -50,6 +56,10 @@ paths:
                   email:
                     type: string
                   role:
+                    type: string
+                  displayName:
+                    type: string
+                  publicId:
                     type: string
         '400':
           description: Пользователь с таким email уже существует или неверные данные
@@ -176,3 +186,148 @@ paths:
           description: Переход в роль продавца недоступен для текущей роли
         '401':
           description: Access-токен отсутствует, невалиден или истек
+
+  /auth/profile:
+    get:
+      tags:
+        - Profile
+      summary: Получить профиль текущего пользователя
+      operationId: getProfile
+      parameters:
+        - name: Authorization
+          in: header
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Профиль пользователя
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserProfileResponse'
+        '401':
+          description: Access-токен отсутствует, невалиден или истек
+    put:
+      tags:
+        - Profile
+      summary: Обновить имя на сайте и аватар текущего пользователя
+      operationId: updateProfile
+      parameters:
+        - name: Authorization
+          in: header
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [displayName]
+              properties:
+                displayName:
+                  type: string
+                  minLength: 2
+                  maxLength: 100
+                avatarUrl:
+                  type: string
+                  nullable: true
+      responses:
+        '200':
+          description: Обновлённый профиль
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserProfileResponse'
+        '400':
+          description: Неверные данные профиля
+        '401':
+          description: Access-токен отсутствует, невалиден или истек
+
+  /auth/users/{userId}:
+    get:
+      tags:
+        - Profile
+      summary: Получить публичный профиль пользователя (без email)
+      operationId: getPublicProfile
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Публичный профиль
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PublicUserProfileResponse'
+        '404':
+          description: Пользователь не найден
+
+  /auth/users/batch:
+    post:
+      tags:
+        - Profile
+      summary: Получить публичные профили по списку UUID
+      operationId: getPublicProfilesBatch
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [userIds]
+              properties:
+                userIds:
+                  type: array
+                  maxItems: 100
+                  items:
+                    type: string
+                    format: uuid
+      responses:
+        '200':
+          description: Список публичных профилей
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/PublicUserProfileResponse'
+
+components:
+  schemas:
+    UserProfileResponse:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        publicId:
+          type: string
+        email:
+          type: string
+        displayName:
+          type: string
+        avatarUrl:
+          type: string
+          nullable: true
+        role:
+          type: string
+    PublicUserProfileResponse:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        publicId:
+          type: string
+        displayName:
+          type: string
+        avatarUrl:
+          type: string
+          nullable: true

@@ -36,6 +36,7 @@ class DefaultModeratorInitializerTest {
         assertEquals("moderator@shu.local", captor.getValue().email());
         assertEquals("hashed-password", captor.getValue().passwordHash());
         assertEquals(Role.MODERATOR, captor.getValue().role());
+        assertEquals("Модератор", captor.getValue().displayName());
     }
 
     @Test

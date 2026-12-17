@@ -12,10 +12,13 @@ import type {
   LoginResponse,
   ModerationTargetStatus,
   PaginatedBooks,
+  PublicUserProfile,
   RegisterResponse,
   RecommendationsResponse,
   RegisterRole,
   Role,
+  UpdateProfilePayload,
+  UserProfile,
 } from '../types';
 
 export class ApiError extends Error {
@@ -214,10 +217,21 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
 }
 
 export const authApi = {
-  register(email: string, password: string, role: RegisterRole): Promise<RegisterResponse> {
+  register(
+    email: string,
+    password: string,
+    role: RegisterRole,
+    displayName?: string
+  ): Promise<RegisterResponse> {
+    const trimmedName = displayName?.trim();
     return request<RegisterResponse>('/auth/register', {
       method: 'POST',
-      body: JSON.stringify({ email, password, role }),
+      body: JSON.stringify({
+        email,
+        password,
+        role,
+        ...(trimmedName ? { displayName: trimmedName } : {}),
+      }),
       skipAuth: true,
       skipRefresh: true,
     });
@@ -242,6 +256,32 @@ export const authApi = {
   becomeSeller(): Promise<LoginResponse> {
     return request<LoginResponse>('/auth/become-seller', {
       method: 'POST',
+    });
+  },
+
+  getProfile(): Promise<UserProfile> {
+    return request<UserProfile>('/auth/profile');
+  },
+
+  updateProfile(payload: UpdateProfilePayload): Promise<UserProfile> {
+    return request<UserProfile>('/auth/profile', {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  getPublicProfile(userId: string): Promise<PublicUserProfile> {
+    return request<PublicUserProfile>(`/auth/users/${encodeURIComponent(userId)}`, {
+      skipAuth: true,
+    });
+  },
+
+  getPublicProfilesBatch(userIds: string[]): Promise<PublicUserProfile[]> {
+    if (userIds.length === 0) return Promise.resolve([]);
+    return request<PublicUserProfile[]>('/auth/users/batch', {
+      method: 'POST',
+      body: JSON.stringify({ userIds }),
+      skipAuth: true,
     });
   },
 };

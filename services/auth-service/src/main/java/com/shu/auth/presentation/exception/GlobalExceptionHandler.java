@@ -1,7 +1,9 @@
 package com.shu.auth.presentation.exception;
 
 import com.shu.auth.domain.exception.AuthenticationException;
+import com.shu.auth.domain.exception.ProfileValidationException;
 import com.shu.auth.domain.exception.RegistrationException;
+import com.shu.auth.domain.exception.UserNotFoundException;
 import com.shu.auth.presentation.dto.ErrorResponse;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.HttpStatus;
@@ -23,6 +25,16 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(RegistrationException.class)
     public ResponseEntity<ErrorResponse> registration(RegistrationException exception, HttpServletRequest request) {
         return error(HttpStatus.BAD_REQUEST, "Bad Request", exception.getMessage(), request);
+    }
+
+    @ExceptionHandler(ProfileValidationException.class)
+    public ResponseEntity<ErrorResponse> profileValidation(ProfileValidationException exception, HttpServletRequest request) {
+        return error(HttpStatus.BAD_REQUEST, "Bad Request", exception.getMessage(), request);
+    }
+
+    @ExceptionHandler(UserNotFoundException.class)
+    public ResponseEntity<ErrorResponse> userNotFound(UserNotFoundException exception, HttpServletRequest request) {
+        return error(HttpStatus.NOT_FOUND, "Not Found", exception.getMessage(), request);
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
