@@ -242,20 +242,6 @@ export function CatalogPage({
         <h1>Каталог книг</h1>
         {data && !loading && <span className="muted" role="status">Найдено: {data.total}</span>}
       </div>
-      {isHome && recommendationSession && (
-        <Recommendations
-          session={recommendationSession}
-          revision={recommendationRevision}
-          paused={hasOpenBook}
-          onOpen={openBook}
-          onAdd={add}
-          onDecrement={decrement}
-          onOpenCart={onOpenCart}
-          onMessageSeller={handleCardMessageSeller}
-          cartQuantities={cartQuantities}
-          currentUserId={user?.id}
-        />
-      )}
       <div className="storefront-layout">
         <button type="button" className="btn btn-secondary mobile-filters" aria-expanded={filtersOpen}
           aria-controls="catalog-filters" onClick={() => setFiltersOpen(!filtersOpen)}>Фильтры</button>
@@ -338,36 +324,52 @@ export function CatalogPage({
             }}>Сбросить</button>
           </div>
         </form>
-        <div className="catalog-results" aria-busy={loading}>
-          {actionError && <div className="alert alert-error mb-3" role="alert">{actionError}</div>}
-          {notice && <p role="status">{notice}</p>}
-          {loading && <p role="status">Загрузка книг…</p>}
-          {error && <div role="alert">{error} <button type="button" onClick={() => setRetry(retry + 1)}>Повторить</button></div>}
-          {!loading && data?.items.length === 0 && <p>Книг по заданным фильтрам пока нет.</p>}
-          {!loading && !!data?.items.length && (
-            <>
-              <div className="book-grid">
-                {data.items.map((book) => (
-                  <StorefrontCard
-                    key={book.id}
-                    book={book}
-                    onOpen={openBook}
-                    onAdd={add}
-                    onDecrement={decrement}
-                    onOpenCart={onOpenCart}
-                    onMessageSeller={handleCardMessageSeller}
-                    cartQuantities={cartQuantities}
-                    currentUserId={user?.id}
-                  />
-                ))}
-              </div>
-              {data.pages > 1 && <nav className="pagination" aria-label="Страницы каталога">
-                <button className="btn btn-secondary" disabled={data.page <= 1} onClick={() => paginate(data.page - 1)}>Назад</button>
-                <span>Страница {data.page} из {data.pages}</span>
-                <button className="btn btn-secondary" disabled={data.page >= data.pages} onClick={() => paginate(data.page + 1)}>Вперёд</button>
-              </nav>}
-            </>
+        <div className="storefront-content">
+          {isHome && recommendationSession && (
+            <Recommendations
+              session={recommendationSession}
+              revision={recommendationRevision}
+              paused={hasOpenBook}
+              onOpen={openBook}
+              onAdd={add}
+              onDecrement={decrement}
+              onOpenCart={onOpenCart}
+              onMessageSeller={handleCardMessageSeller}
+              cartQuantities={cartQuantities}
+              currentUserId={user?.id}
+            />
           )}
+          <div className="catalog-results" aria-busy={loading}>
+            {actionError && <div className="alert alert-error mb-3" role="alert">{actionError}</div>}
+            {notice && <p role="status">{notice}</p>}
+            {loading && <p role="status">Загрузка книг…</p>}
+            {error && <div role="alert">{error} <button type="button" onClick={() => setRetry(retry + 1)}>Повторить</button></div>}
+            {!loading && data?.items.length === 0 && <p>Книг по заданным фильтрам пока нет.</p>}
+            {!loading && !!data?.items.length && (
+              <>
+                <div className="book-grid">
+                  {data.items.map((book) => (
+                    <StorefrontCard
+                      key={book.id}
+                      book={book}
+                      onOpen={openBook}
+                      onAdd={add}
+                      onDecrement={decrement}
+                      onOpenCart={onOpenCart}
+                      onMessageSeller={handleCardMessageSeller}
+                      cartQuantities={cartQuantities}
+                      currentUserId={user?.id}
+                    />
+                  ))}
+                </div>
+                {data.pages > 1 && <nav className="pagination" aria-label="Страницы каталога">
+                  <button className="btn btn-secondary" disabled={data.page <= 1} onClick={() => paginate(data.page - 1)}>Назад</button>
+                  <span>Страница {data.page} из {data.pages}</span>
+                  <button className="btn btn-secondary" disabled={data.page >= data.pages} onClick={() => paginate(data.page + 1)}>Вперёд</button>
+                </nav>}
+              </>
+            )}
+          </div>
         </div>
       </div>
       {hasOpenBook && (
