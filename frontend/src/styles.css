@@ -467,7 +467,15 @@
     align-items: start;
   }
 
+  .storefront-content {
+    min-width: 0;
+  }
+
   .catalog-filters {
+    position: sticky;
+    top: 5rem;
+    max-height: calc(100dvh - 6rem);
+    overflow-y: auto;
     padding: 1.25rem;
     background: var(--surface);
     border: 1px solid var(--border);
@@ -587,6 +595,12 @@
     .mobile-filters {
       display: block;
       justify-self: start;
+    }
+
+    .catalog-filters {
+      position: static;
+      max-height: none;
+      overflow: visible;
     }
 
     .catalog-filters:not(.is-open) {
