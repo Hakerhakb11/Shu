@@ -10,7 +10,10 @@ public final class UserMapper {
                 entity.getId(),
                 entity.getEmail(),
                 entity.getPasswordHash(),
-                entity.getRole());
+                entity.getRole(),
+                entity.getDisplayName(),
+                entity.getPublicId(),
+                entity.getAvatarUrl());
     }
 
     public static UserEntity toEntity(User user) {
@@ -18,6 +21,9 @@ public final class UserMapper {
                 user.id(),
                 user.email(),
                 user.passwordHash(),
-                user.role());
+                user.role(),
+                user.displayName(),
+                user.publicId(),
+                user.avatarUrl());
     }
 }

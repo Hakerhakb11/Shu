@@ -18,12 +18,38 @@ export interface AuthUser {
   id: string;
   role: Role;
   email?: string;
+  displayName?: string;
+  publicId?: string;
+  avatarUrl?: string | null;
+}
+
+export interface UserProfile {
+  id: string;
+  publicId: string;
+  email: string;
+  displayName: string;
+  avatarUrl: string | null;
+  role: Role;
+}
+
+export interface PublicUserProfile {
+  id: string;
+  publicId: string;
+  displayName: string;
+  avatarUrl: string | null;
+}
+
+export interface UpdateProfilePayload {
+  displayName: string;
+  avatarUrl: string | null;
 }
 
 export interface RegisterResponse {
   id: string;
   email: string;
   role: Role;
+  displayName?: string;
+  publicId?: string;
 }
 
 export interface LoginResponse {

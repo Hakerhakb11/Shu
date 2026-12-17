@@ -45,4 +45,4 @@ AGENTS.md
 .as-skill/
 .codex/
 
-*.pem
+keys/*

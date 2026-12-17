@@ -6,7 +6,9 @@ import com.shu.auth.application.port.out.PasswordHasher;
 import com.shu.auth.application.port.out.TokenProvider;
 import com.shu.auth.application.port.out.TokenRevocationPort;
 import com.shu.auth.domain.exception.AuthenticationException;
+import com.shu.auth.domain.exception.ProfileValidationException;
 import com.shu.auth.domain.exception.RegistrationException;
+import com.shu.auth.domain.exception.UserNotFoundException;
 import com.shu.auth.domain.model.RefreshSession;
 import com.shu.auth.domain.model.Role;
 import com.shu.auth.domain.model.User;
@@ -20,11 +22,18 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.Collection;
 import java.util.HexFormat;
+import java.util.List;
+import java.util.Locale;
+import java.util.Objects;
 import java.util.UUID;
 
 @Service
 public class AuthService implements AuthUseCase {
+    private static final int MAX_AVATAR_LENGTH = 200_000;
+    private static final int MAX_BATCH_IDS = 100;
+
     private final UserRepository users;
     private final RefreshSessionRepository sessions;
     private final PasswordHasher passwords;
@@ -49,7 +58,7 @@ public class AuthService implements AuthUseCase {
     @Override
     @Transactional
     public RegisteredUser register(RegistrationCommand command) {
-        String email = command.email().trim().toLowerCase();
+        String email = command.email().trim().toLowerCase(Locale.ROOT);
         Role role = command.role() != null ? command.role() : Role.CLIENT;
         if (email.isBlank() || command.password().length() < 6) {
             throw new RegistrationException("Неверные данные регистрации");
@@ -60,22 +69,40 @@ public class AuthService implements AuthUseCase {
         if (users.findByEmail(email).isPresent()) {
             throw new RegistrationException("Пользователь с таким email уже существует");
         }
+
+        String displayName;
+        if (command.displayName() != null && !command.displayName().isBlank()) {
+            String trimmed = command.displayName().trim();
+            if (trimmed.length() < 2 || trimmed.length() > 100) {
+                throw new RegistrationException("Имя на сайте должно содержать от 2 до 100 символов");
+            }
+            displayName = trimmed;
+        } else {
+            displayName = User.defaultDisplayName(email);
+        }
+
+        UUID userId = UUID.randomUUID();
         User user = new User(
-                UUID.randomUUID(),
+                userId,
                 email,
                 passwords.hash(command.password()),
-                role);
+                role,
+                displayName,
+                User.defaultPublicId(userId),
+                null);
         User saved = users.save(user);
         return new RegisteredUser(
                 saved.id(),
                 saved.email(),
-                saved.role());
+                saved.role(),
+                saved.displayName(),
+                saved.publicId());
     }
 
     @Override
     @Transactional
     public AuthTokens login(LoginCommand command) {
-        String email = command.email().trim().toLowerCase();
+        String email = command.email().trim().toLowerCase(Locale.ROOT);
         User user = users.findByEmail(email)
                 .orElseThrow(() -> new AuthenticationException("Неверный email или пароль"));
         if (!passwords.matches(command.password(), user.passwordHash())) {
@@ -118,6 +145,87 @@ public class AuthService implements AuthUseCase {
     @Override
     @Transactional
     public AuthTokens becomeSeller(String accessToken, String refreshToken) {
+        User user = requireAuthenticatedUser(accessToken);
+        if (user.role() == Role.CLIENT) {
+            user = users.save(new User(
+                    user.id(),
+                    user.email(),
+                    user.passwordHash(),
+                    Role.SELLER,
+                    user.displayName(),
+                    user.publicId(),
+                    user.avatarUrl()));
+        } else if (user.role() != Role.SELLER) {
+            throw new RegistrationException("Переход в роль продавца доступен только для роли CLIENT");
+        }
+        if (refreshToken != null && !refreshToken.isBlank()) {
+            sessions.revoke(hashRefreshToken(refreshToken));
+        }
+        return issueTokens(user);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public UserProfile getProfile(String accessToken) {
+        User user = requireAuthenticatedUser(accessToken);
+        return toUserProfile(user);
+    }
+
+    @Override
+    @Transactional
+    public UserProfile updateProfile(String accessToken, UpdateProfileCommand command) {
+        User user = requireAuthenticatedUser(accessToken);
+        if (command == null || command.displayName() == null) {
+            throw new ProfileValidationException("Имя на сайте обязательно");
+        }
+        String displayName = command.displayName().trim();
+        if (displayName.length() < 2 || displayName.length() > 100) {
+            throw new ProfileValidationException("Имя на сайте должно содержать от 2 до 100 символов");
+        }
+
+        String avatarUrl = normalizeAndValidateAvatarUrl(command.avatarUrl());
+        User updated = users.save(new User(
+                user.id(),
+                user.email(),
+                user.passwordHash(),
+                user.role(),
+                displayName,
+                user.publicId(),
+                avatarUrl));
+        return toUserProfile(updated);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public PublicUserProfile getPublicProfile(UUID userId) {
+        if (userId == null) {
+            throw new UserNotFoundException("Пользователь не найден");
+        }
+        User user = users.findById(userId)
+                .orElseThrow(() -> new UserNotFoundException("Пользователь не найден"));
+        return toPublicProfile(user);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<PublicUserProfile> getPublicProfiles(Collection<UUID> userIds) {
+        if (userIds == null || userIds.isEmpty()) {
+            return List.of();
+        }
+        List<UUID> uniqueIds = userIds.stream()
+                .filter(Objects::nonNull)
+                .distinct()
+                .limit(MAX_BATCH_IDS)
+                .toList();
+        if (uniqueIds.isEmpty()) {
+            return List.of();
+        }
+        return users.findAllByIds(uniqueIds).stream()
+                .map(AuthService::toPublicProfile)
+                .toList();
+    }
+
+    private User requireAuthenticatedUser(String accessToken) {
         if (accessToken == null || accessToken.isBlank()) {
             throw new AuthenticationException("Access-токен отсутствует");
         }
@@ -133,21 +241,48 @@ public class AuthService implements AuthUseCase {
         } catch (IllegalArgumentException exception) {
             throw new AuthenticationException("Access-токен недействителен или истек");
         }
-        User user = users.findById(userId)
+        return users.findById(userId)
                 .orElseThrow(() -> new AuthenticationException("Пользователь не найден"));
-        if (user.role() == Role.CLIENT) {
-            user = users.save(new User(
-                    user.id(),
-                    user.email(),
-                    user.passwordHash(),
-                    Role.SELLER));
-        } else if (user.role() != Role.SELLER) {
-            throw new RegistrationException("Переход в роль продавца доступен только для роли CLIENT");
+    }
+
+    private static String normalizeAndValidateAvatarUrl(String rawAvatarUrl) {
+        if (rawAvatarUrl == null || rawAvatarUrl.isBlank()) {
+            return null;
         }
-        if (refreshToken != null && !refreshToken.isBlank()) {
-            sessions.revoke(hashRefreshToken(refreshToken));
+        String trimmed = rawAvatarUrl.trim();
+        if (trimmed.length() > MAX_AVATAR_LENGTH) {
+            throw new ProfileValidationException("Размер аватара не должен превышать 200 КБ");
         }
-        return issueTokens(user);
+        String lower = trimmed.toLowerCase(Locale.ROOT);
+        boolean allowedHttp = lower.startsWith("https://") || lower.startsWith("http://");
+        boolean allowedDataImage = lower.startsWith("data:image/png;base64,")
+                || lower.startsWith("data:image/jpeg;base64,")
+                || lower.startsWith("data:image/jpg;base64,")
+                || lower.startsWith("data:image/webp;base64,")
+                || lower.startsWith("data:image/gif;base64,");
+        if (!allowedHttp && !allowedDataImage) {
+            throw new ProfileValidationException(
+                    "Аватар должен быть http(s)-ссылкой или изображением PNG/JPEG/WebP/GIF");
+        }
+        return trimmed;
+    }
+
+    private static UserProfile toUserProfile(User user) {
+        return new UserProfile(
+                user.id(),
+                user.publicId(),
+                user.email(),
+                user.displayName(),
+                user.avatarUrl(),
+                user.role());
+    }
+
+    private static PublicUserProfile toPublicProfile(User user) {
+        return new PublicUserProfile(
+                user.id(),
+                user.publicId(),
+                user.displayName(),
+                user.avatarUrl());
     }
 
     private AuthTokens issueTokens(User user) {

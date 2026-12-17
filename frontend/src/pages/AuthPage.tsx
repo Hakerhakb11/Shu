@@ -12,6 +12,7 @@ export function AuthPage({ onSuccess }: AuthPageProps) {
   const [mode, setMode] = useState<'login' | 'register'>('login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [displayName, setDisplayName] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -23,7 +24,7 @@ export function AuthPage({ onSuccess }: AuthPageProps) {
       if (mode === 'login') {
         await login(email.trim(), password);
       } else {
-        await register(email.trim(), password, 'CLIENT');
+        await register(email.trim(), password, 'CLIENT', displayName.trim() || undefined);
       }
       onSuccess(mode);
     } catch (err) {
@@ -79,6 +80,22 @@ export function AuthPage({ onSuccess }: AuthPageProps) {
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4">
+          {mode === 'register' && (
+            <div className="space-y-1.5">
+              <label htmlFor="auth-display-name" className="block text-sm font-semibold text-ink">
+                Имя на сайте
+              </label>
+              <input
+                id="auth-display-name"
+                type="text"
+                maxLength={100}
+                value={displayName}
+                onChange={(e) => setDisplayName(e.target.value)}
+                placeholder="Как вас называть (необязательно)"
+              />
+            </div>
+          )}
+
           <div className="space-y-1.5">
             <label htmlFor="auth-email" className="block text-sm font-semibold text-ink">
               Email

@@ -10,16 +10,18 @@ import {
   ShoppingBag,
 } from 'lucide-react';
 import { cartApi, chatApi } from './api/client';
+import { UserAvatar } from './components/UserAvatar';
 import { useAuth } from './context/AuthContext';
 import { AuthPage } from './pages/AuthPage';
 import { CartPage } from './pages/CartPage';
 import { CatalogPage } from './pages/CatalogPage';
 import { ChatPage } from './pages/ChatPage';
 import { ModerationPage } from './pages/ModerationPage';
+import { ProfilePage } from './pages/ProfilePage';
 import { SellerPage } from './pages/SellerPage';
 import type { BookDetail, BookListItem } from './types';
 
-type View = 'catalog' | 'cart' | 'chat' | 'seller' | 'moderation' | 'auth';
+type View = 'catalog' | 'cart' | 'chat' | 'seller' | 'moderation' | 'profile' | 'auth';
 
 function clearBookParamFromUrl() {
   const params = new URLSearchParams(window.location.search);
@@ -259,6 +261,18 @@ export function App() {
                 )}
                 <button
                   type="button"
+                  className={navBtnClass(view === 'profile')}
+                  onClick={() => setView('profile')}
+                >
+                  <UserAvatar
+                    name={user.displayName || user.email}
+                    avatarUrl={user.avatarUrl}
+                    size="sm"
+                  />
+                  <span className="max-w-32 truncate">{user.displayName || 'Профиль'}</span>
+                </button>
+                <button
+                  type="button"
                   className="btn btn-secondary btn-sm"
                   onClick={handleLogout}
                 >
@@ -325,6 +339,12 @@ export function App() {
             <div className="alert alert-error">
               Раздел доступен только модераторам (MODERATOR / ADMIN).
             </div>
+          ))}
+        {view === 'profile' &&
+          (user ? (
+            <ProfilePage />
+          ) : (
+            <AuthPage onSuccess={(mode) => finishAuth(mode, 'profile')} />
           ))}
         {view === 'auth' && <AuthPage onSuccess={(mode) => finishAuth(mode, 'catalog')} />}
       </main>

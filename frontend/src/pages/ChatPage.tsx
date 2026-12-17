@@ -18,15 +18,17 @@ import {
 } from 'lucide-react';
 import {
   ApiError,
+  authApi,
   chatApi,
   getAccessToken,
   getChatWebSocketUrl,
   refreshAccessToken,
 } from '../api/client';
 import { BookCover } from '../components/BookCover';
+import { UserAvatar } from '../components/UserAvatar';
 import { useAuth } from '../context/AuthContext';
 import { formatBookPrice } from '../dealTypes';
-import type { ChatConversation, ChatMessage, ChatWsEvent } from '../types';
+import type { ChatConversation, ChatMessage, ChatWsEvent, PublicUserProfile } from '../types';
 
 interface ChatPageProps {
   initialConversationId: string | null;
@@ -76,6 +78,8 @@ export function ChatPage({
   const [error, setError] = useState('');
   const [wsConnected, setWsConnected] = useState(false);
   const [mobileShowThread, setMobileShowThread] = useState(Boolean(initialConversationId));
+  const [profiles, setProfiles] = useState<Record<string, PublicUserProfile>>({});
+  const fetchedProfileIdsRef = useRef<Set<string>>(new Set());
 
   const selectedIdRef = useRef<string | null>(selectedId);
   selectedIdRef.current = selectedId;
@@ -95,6 +99,39 @@ export function ChatPage({
     () => conversations.find((item) => item.id === selectedId) ?? null,
     [conversations, selectedId]
   );
+
+  useEffect(() => {
+    if (!user) return;
+    const missingIds = Array.from(
+      new Set(
+        conversations
+          .map((conv) => (conv.buyer_id === user.id ? conv.seller_id : conv.buyer_id))
+          .filter((id) => Boolean(id) && !fetchedProfileIdsRef.current.has(id))
+      )
+    );
+    if (missingIds.length === 0) return;
+    missingIds.forEach((id) => fetchedProfileIdsRef.current.add(id));
+
+    let active = true;
+    void authApi
+      .getPublicProfilesBatch(missingIds)
+      .then((list) => {
+        if (!active || list.length === 0) return;
+        setProfiles((prev) => {
+          const next = { ...prev };
+          for (const profile of list) {
+            next[profile.id] = profile;
+          }
+          return next;
+        });
+      })
+      .catch(() => {
+        missingIds.forEach((id) => fetchedProfileIdsRef.current.delete(id));
+      });
+    return () => {
+      active = false;
+    };
+  }, [conversations, user]);
 
   const loadConversations = useCallback(async (silent = false) => {
     if (!silent) setLoadingList(true);
@@ -446,6 +483,9 @@ export function ChatPage({
             {conversations.map((conv) => {
               const active = conv.id === selectedId;
               const isBuyer = user?.id === conv.buyer_id;
+              const peerId = isBuyer ? conv.seller_id : conv.buyer_id;
+              const peerProfile = profiles[peerId];
+              const peerName = peerProfile?.displayName ?? (isBuyer ? 'Продавец' : 'Покупатель');
               return (
                 <button
                   key={conv.id}
@@ -466,6 +506,19 @@ export function ChatPage({
                       {conv.last_message && (
                         <span className="shrink-0 text-[11px] text-muted">
                           {formatMessageTime(conv.last_message.created_at)}
+                        </span>
+                      )}
+                    </div>
+                    <div className="mt-0.5 flex items-center gap-1.5 text-xs text-muted">
+                      <UserAvatar
+                        name={peerName}
+                        avatarUrl={peerProfile?.avatarUrl}
+                        size="sm"
+                      />
+                      <span className="truncate font-medium text-ink">{peerName}</span>
+                      {peerProfile?.publicId && (
+                        <span className="shrink-0 font-mono text-[11px] text-muted">
+                          ({peerProfile.publicId})
                         </span>
                       )}
                     </div>
@@ -501,35 +554,55 @@ export function ChatPage({
           }`}
         >
           {activeConversation ? (
-            <>
-              <div className="flex items-center gap-3 border-b border-line bg-surface px-4 py-3">
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm lg:hidden"
-                  onClick={() => setMobileShowThread(false)}
-                  aria-label="Назад к списку диалогов"
-                >
-                  <ArrowLeft className="h-4 w-4" />
-                </button>
-                <div className="h-11 w-9 shrink-0 overflow-hidden rounded-lg border border-line bg-field">
-                  <BookCover src={activeConversation.item_image_url} />
-                </div>
-                <div className="min-w-0 flex-1">
-                  <h2 className="m-0 truncate text-base font-bold text-ink">
-                    {activeConversation.item_title}
-                  </h2>
-                  <p className="m-0 text-xs text-muted">
-                    {formatBookPrice(
-                      activeConversation.item_price ?? 0,
-                      activeConversation.item_deal_type ?? undefined
-                    )}{' '}
-                    ·{' '}
-                    {user?.id === activeConversation.buyer_id
-                      ? 'Вы пишете продавцу'
-                      : 'Покупатель интересуется вашей книгой'}
-                  </p>
-                </div>
-              </div>
+            (() => {
+              const activeIsBuyer = user?.id === activeConversation.buyer_id;
+              const activePeerId = activeIsBuyer
+                ? activeConversation.seller_id
+                : activeConversation.buyer_id;
+              const activePeer = profiles[activePeerId];
+              const activePeerName =
+                activePeer?.displayName ?? (activeIsBuyer ? 'Продавец' : 'Покупатель');
+              return (
+                <>
+                  <div className="flex items-center justify-between gap-3 border-b border-line bg-surface px-4 py-3">
+                    <div className="flex min-w-0 flex-1 items-center gap-3">
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm lg:hidden"
+                        onClick={() => setMobileShowThread(false)}
+                        aria-label="Назад к списку диалогов"
+                      >
+                        <ArrowLeft className="h-4 w-4" />
+                      </button>
+                      <div className="h-11 w-9 shrink-0 overflow-hidden rounded-lg border border-line bg-field">
+                        <BookCover src={activeConversation.item_image_url} />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <h2 className="m-0 truncate text-base font-bold text-ink">
+                          {activeConversation.item_title}
+                        </h2>
+                        <p className="m-0 text-xs text-muted">
+                          {formatBookPrice(
+                            activeConversation.item_price ?? 0,
+                            activeConversation.item_deal_type ?? undefined
+                          )}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-2 rounded-xl bg-field px-2.5 py-1.5">
+                      <UserAvatar
+                        name={activePeerName}
+                        avatarUrl={activePeer?.avatarUrl}
+                        size="sm"
+                      />
+                      <div className="hidden sm:block text-right leading-tight">
+                        <div className="text-xs font-semibold text-ink">{activePeerName}</div>
+                        <div className="font-mono text-[11px] text-muted">
+                          {activePeer?.publicId ?? (activeIsBuyer ? 'Продавец' : 'Покупатель')}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
 
               <div className="flex-1 space-y-2.5 overflow-y-auto p-4">
                 {loadingMessages ? (
@@ -601,7 +674,9 @@ export function ChatPage({
                   {sending ? 'Отправка…' : 'Отправить'}
                 </button>
               </form>
-            </>
+                </>
+              );
+            })()
           ) : (
             <div className="flex flex-1 items-center justify-center p-8 text-sm text-muted">
               Выберите диалог слева

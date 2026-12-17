@@ -39,11 +39,15 @@ public class DefaultModeratorInitializer implements ApplicationRunner {
             return;
         }
         if (users.findByEmail(normalizedEmail).isEmpty()) {
+            UUID id = UUID.randomUUID();
             users.save(new User(
-                    UUID.randomUUID(),
+                    id,
                     normalizedEmail,
                     passwords.hash(password),
-                    Role.MODERATOR));
+                    Role.MODERATOR,
+                    "Модератор",
+                    User.defaultPublicId(id),
+                    null));
         }
     }
 }
