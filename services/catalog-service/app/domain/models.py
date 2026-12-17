@@ -8,8 +8,25 @@ from enum import Enum
 CONDITION_KEYS = ("Состояние", "condition")
 PUBLISHER_KEYS = ("Издательство", "publisher")
 YEAR_KEYS = ("Год издания", "year")
+GENRE_KEYS = ("Жанр", "genre")
 CHARACTERISTIC_WHITESPACE = " \t\r\n\f\v"
 EDITION_YEAR_PATTERN = r"[1-9][0-9]{0,3}"
+
+
+class DealType(str, Enum):
+    """Transaction options available for a book listing."""
+
+    GIVEAWAY = "GIVEAWAY"
+    EXCHANGE_PERMANENT = "EXCHANGE_PERMANENT"
+    EXCHANGE_TEMPORARY = "EXCHANGE_TEMPORARY"
+    EXCHANGE_OR_SELL = "EXCHANGE_OR_SELL"
+    SELL_ONLY = "SELL_ONLY"
+
+
+EXCHANGE_ONLY_DEAL_TYPES = frozenset({DealType.EXCHANGE_PERMANENT, DealType.EXCHANGE_TEMPORARY})
+ZERO_PRICE_DEAL_TYPES = frozenset(
+    {DealType.GIVEAWAY, DealType.EXCHANGE_PERMANENT, DealType.EXCHANGE_TEMPORARY}
+)
 
 
 class ItemStatus(str, Enum):
@@ -72,6 +89,8 @@ class Item:
     category_id: int
     seller_id: str
     id: int | None = None
+    deal_type: DealType = DealType.SELL_ONLY
+    region: str | None = None
     status: ItemStatus = ItemStatus.PENDING
     image_url: str | None = None
     stock: int = 1
@@ -110,8 +129,12 @@ class Item:
         return self.can_be_edited_by(user_id, role)
 
     def is_available(self) -> bool:
-        """Returns True if the item is approved for sale and in stock."""
-        return self.status == ItemStatus.APPROVED and self.stock > 0
+        """Returns True if the item is approved, in stock, and eligible for cart purchase."""
+        return (
+            self.status == ItemStatus.APPROVED
+            and self.stock > 0
+            and self.deal_type not in EXCHANGE_ONLY_DEAL_TYPES
+        )
 
     def approve(self) -> None:
         """Moderator approval."""
@@ -144,6 +167,9 @@ class Item:
         image_url: str | None = None,
         characteristics: list[ItemCharacteristic] | None = None,
         stock: int | None = None,
+        deal_type: DealType | None = None,
+        region: str | None = None,
+        update_region: bool = False,
     ) -> None:
         """Encapsulated domain logic for updating item state with invariant validation."""
         if title is not None:
@@ -157,9 +183,13 @@ class Item:
         if description is not None:
             self.description = description
         if price is not None:
-            if price <= 0:
-                raise ValueError("Цена товара должна быть больше нуля.")
+            if price < 0:
+                raise ValueError("Цена товара не может быть отрицательной.")
             self.price = price
+        if deal_type is not None:
+            self.deal_type = deal_type
+        if update_region:
+            self.region = region
         if stock is not None:
             self.update_stock(stock)
         if image_url is not None:

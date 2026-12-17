@@ -2,7 +2,7 @@
 
 from abc import ABC, abstractmethod
 
-from app.domain.models import Category, Item, ItemStatus
+from app.domain.models import Category, DealType, Item, ItemStatus
 
 
 class ItemRepositoryInterface(ABC):
@@ -30,8 +30,15 @@ class ItemRepositoryInterface(ABC):
         publisher: str | None = None,
         year_from: int | None = None,
         year_to: int | None = None,
+        region: str | None = None,
+        deal_types: list[DealType] | None = None,
+        genre: str | None = None,
     ) -> tuple[list[Item], int]:
         """List items with filtering, pagination, and text search."""
+
+    @abstractmethod
+    async def list_active_regions(self) -> list[str]:
+        """Retrieve sorted distinct regions that have approved items."""
 
     @abstractmethod
     async def create(self, item: Item) -> Item:

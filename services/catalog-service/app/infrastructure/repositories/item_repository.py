@@ -11,9 +11,11 @@ from app.domain.models import (
     CHARACTERISTIC_WHITESPACE,
     CONDITION_KEYS,
     EDITION_YEAR_PATTERN,
+    GENRE_KEYS,
     PUBLISHER_KEYS,
     YEAR_KEYS,
     Category,
+    DealType,
     Item,
     ItemCharacteristic,
     ItemStatus,
@@ -85,6 +87,8 @@ class ItemRepository(ItemRepositoryInterface):
             description=model.description,
             description_attribution=model.description_attribution,
             price=model.price,
+            deal_type=DealType(model.deal_type),
+            region=model.region,
             category_id=model.category_id,
             seller_id=str(model.seller_id),
             status=ItemStatus(model.status),
@@ -139,6 +143,9 @@ class ItemRepository(ItemRepositoryInterface):
         publisher: str | None = None,
         year_from: int | None = None,
         year_to: int | None = None,
+        region: str | None = None,
+        deal_types: list[DealType] | None = None,
+        genre: str | None = None,
     ) -> tuple[list[Item], int]:
         stmt = select(ItemModel).options(
             selectinload(ItemModel.characteristics),
@@ -177,6 +184,24 @@ class ItemRepository(ItemRepositoryInterface):
                 _matches_text(
                     _latest_characteristic(PUBLISHER_KEYS, sqlite=sqlite),
                     publisher_value,
+                    substring=True,
+                    sqlite=sqlite,
+                )
+            )
+
+        region_value = region.strip(CHARACTERISTIC_WHITESPACE) if region else ""
+        if region_value:
+            stmt = stmt.where(func.lower(ItemModel.region) == region_value.lower())
+
+        if deal_types:
+            stmt = stmt.where(ItemModel.deal_type.in_([dt.value for dt in deal_types]))
+
+        genre_value = genre.strip(CHARACTERISTIC_WHITESPACE) if genre else ""
+        if genre_value:
+            stmt = stmt.where(
+                _matches_text(
+                    _latest_characteristic(GENRE_KEYS, sqlite=sqlite),
+                    genre_value,
                     substring=True,
                     sqlite=sqlite,
                 )
@@ -239,6 +264,20 @@ class ItemRepository(ItemRepositoryInterface):
         models = result.scalars().all()
         return [self._to_domain(m) for m in models], total
 
+    async def list_active_regions(self) -> list[str]:
+        stmt = (
+            select(ItemModel.region)
+            .where(
+                ItemModel.status == ItemStatus.APPROVED.value,
+                ItemModel.region.isnot(None),
+                ItemModel.region != "",
+            )
+            .distinct()
+        )
+        result = await self.session.execute(stmt)
+        regions = {row.strip() for row in result.scalars().all() if row and row.strip()}
+        return sorted(regions, key=str.casefold)
+
     async def create(self, item: Item) -> Item:
         model = ItemModel(
             title=item.title,
@@ -246,6 +285,8 @@ class ItemRepository(ItemRepositoryInterface):
             description=item.description,
             description_attribution=item.description_attribution,
             price=item.price,
+            deal_type=item.deal_type.value,
+            region=item.region,
             category_id=item.category_id,
             seller_id=str(item.seller_id),
             status=item.status.value,
@@ -288,6 +329,8 @@ class ItemRepository(ItemRepositoryInterface):
         model.description = item.description
         model.description_attribution = item.description_attribution
         model.price = item.price
+        model.deal_type = item.deal_type.value
+        model.region = item.region
         model.category_id = item.category_id
         model.image_url = item.image_url
 

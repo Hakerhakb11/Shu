@@ -16,7 +16,15 @@ from app.core.dependencies import (
     require_seller_or_moderator,
     require_seller_role,
 )
-from app.domain.models import CONDITION_KEYS, PUBLISHER_KEYS, Item, ItemCharacteristic, ItemStatus
+from app.domain.models import (
+    CONDITION_KEYS,
+    GENRE_KEYS,
+    PUBLISHER_KEYS,
+    DealType,
+    Item,
+    ItemCharacteristic,
+    ItemStatus,
+)
 from app.infrastructure.repositories.book_repository import BookRepository
 from app.presentation.schemas import (
     BatchItemResponse,
@@ -24,6 +32,7 @@ from app.presentation.schemas import (
     CategoryCreateRequest,
     CategoryResponse,
     CharacteristicResponse,
+    DealTypeEnum,
     ErrorResponse,
     ItemCreateRequest,
     ItemListItemResponse,
@@ -66,6 +75,8 @@ def _to_item_response(item: Item) -> ItemResponse:
         description=item.description,
         description_attribution=item.description_attribution,
         price=item.price,
+        deal_type=item.deal_type.value,
+        region=item.region,
         category_id=item.category_id,
         seller_id=str(item.seller_id),
         status=item.status.value,
@@ -74,6 +85,7 @@ def _to_item_response(item: Item) -> ItemResponse:
         condition=item.characteristic_value(CONDITION_KEYS),
         publisher=item.characteristic_value(PUBLISHER_KEYS),
         year=item.edition_year,
+        genre=item.characteristic_value(GENRE_KEYS),
         characteristics=[
             CharacteristicResponse(id=c.id, name=c.name, value=c.value)
             for c in item.characteristics
@@ -99,6 +111,8 @@ def _to_list_item_response(item: Item) -> ItemListItemResponse:
         title=item.title,
         author=item.author,
         price=item.price,
+        deal_type=item.deal_type.value,
+        region=item.region,
         category_id=item.category_id,
         seller_id=str(item.seller_id),
         status=item.status.value,
@@ -107,6 +121,7 @@ def _to_list_item_response(item: Item) -> ItemListItemResponse:
         condition=item.characteristic_value(CONDITION_KEYS),
         publisher=item.characteristic_value(PUBLISHER_KEYS),
         year=item.edition_year,
+        genre=item.characteristic_value(GENRE_KEYS),
     )
 
 
@@ -136,6 +151,9 @@ async def list_items(
     ),
     year_from: int | None = Query(None, ge=1, le=9999, description="Год издания от (включительно)"),
     year_to: int | None = Query(None, ge=1, le=9999, description="Год издания до (включительно)"),
+    region: str | None = Query(None, max_length=120, description="Фильтр по региону"),
+    deal_type: list[DealTypeEnum] | None = Query(None, description="Фильтр по типам сделки"),
+    genre: str | None = Query(None, max_length=255, description="Фильтр по жанру"),
     service: CatalogService = Depends(get_catalog_service),
 ) -> PaginatedItemListResponse:
     if year_from is not None and year_to is not None and year_from > year_to:
@@ -161,6 +179,9 @@ async def list_items(
         publisher=publisher,
         year_from=year_from,
         year_to=year_to,
+        region=region,
+        deal_types=[DealType(dt.value) for dt in deal_type] if deal_type else None,
+        genre=genre,
     )
     pages = math.ceil(total / size) if total > 0 else 1
     return PaginatedItemListResponse(
@@ -210,6 +231,17 @@ async def get_items_batch(
         )
         for item in items
     ]
+
+
+@router.get(
+    "/regions",
+    response_model=list[str],
+    summary="Получение списка регионов, где есть одобренные книги",
+)
+async def list_regions(
+    service: CatalogService = Depends(get_catalog_service),
+) -> list[str]:
+    return await service.list_active_regions()
 
 
 @router.get(
@@ -289,6 +321,8 @@ async def create_item(
         description=payload.description,
         description_attribution=attribution,
         price=payload.price,
+        deal_type=DealType(payload.deal_type.value),
+        region=payload.region,
         category_id=payload.category_id,
         seller_id=user_id,
         user_role=role,
@@ -335,6 +369,9 @@ async def update_item(
         description=payload.description,
         description_attribution=attribution,
         price=payload.price,
+        deal_type=DealType(payload.deal_type.value) if payload.deal_type is not None else None,
+        region=payload.region,
+        update_region="region" in payload.model_fields_set,
         category_id=payload.category_id,
         characteristics=characteristics,
         stock=payload.stock,

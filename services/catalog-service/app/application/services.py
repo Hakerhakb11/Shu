@@ -7,10 +7,19 @@ from app.application.interfaces import (
 )
 from app.domain.exceptions import (
     CategoryNotFoundError,
+    InvalidOperationError,
     ItemNotFoundError,
     PermissionDeniedError,
 )
-from app.domain.models import Category, Item, ItemCharacteristic, ItemStatus, UserRole
+from app.domain.models import (
+    ZERO_PRICE_DEAL_TYPES,
+    Category,
+    DealType,
+    Item,
+    ItemCharacteristic,
+    ItemStatus,
+    UserRole,
+)
 
 
 class CatalogService:
@@ -58,6 +67,9 @@ class CatalogService:
         publisher: str | None = None,
         year_from: int | None = None,
         year_to: int | None = None,
+        region: str | None = None,
+        deal_types: list[DealType] | None = None,
+        genre: str | None = None,
     ) -> tuple[list[Item], int]:
         """Public listing: returns only APPROVED items with pagination, filters, and search."""
         return await self.item_repo.list_items(
@@ -72,7 +84,14 @@ class CatalogService:
             publisher=publisher,
             year_from=year_from,
             year_to=year_to,
+            region=region,
+            deal_types=deal_types,
+            genre=genre,
         )
+
+    async def list_active_regions(self) -> list[str]:
+        """Return sorted distinct regions that currently have approved books."""
+        return await self.item_repo.list_active_regions()
 
     async def create_item(
         self,
@@ -87,6 +106,8 @@ class CatalogService:
         stock: int = 1,
         image_url: str | None = None,
         description_attribution: dict | None = None,
+        deal_type: DealType = DealType.SELL_ONLY,
+        region: str | None = None,
     ) -> Item:
         """Create a new item by a seller. Initial status is PENDING moderation."""
         role_normalized = str(user_role).upper()
@@ -97,12 +118,22 @@ class CatalogService:
         if category is None:
             raise CategoryNotFoundError(category_id)
 
+        effective_price = 0.0 if deal_type in ZERO_PRICE_DEAL_TYPES else price
+        if deal_type not in ZERO_PRICE_DEAL_TYPES and effective_price <= 0:
+            raise InvalidOperationError("Для продажи укажите цену больше нуля.")
+
+        normalized_region = region.strip() if region else None
+        if normalized_region == "":
+            normalized_region = None
+
         item = Item(
             title=title,
             author=author,
             description=description,
             description_attribution=description_attribution,
-            price=price,
+            price=effective_price,
+            deal_type=deal_type,
+            region=normalized_region,
             category_id=category_id,
             seller_id=str(seller_id),
             status=ItemStatus.PENDING,
@@ -127,6 +158,9 @@ class CatalogService:
         stock: int | None = None,
         image_url: str | None = None,
         description_attribution: dict | None = None,
+        deal_type: DealType | None = None,
+        region: str | None = None,
+        update_region: bool = False,
     ) -> Item:
         """Update item details. Allowed for owner (SELLER) or MODERATOR."""
         item = await self.item_repo.get_by_id(item_id)
@@ -148,14 +182,28 @@ class CatalogService:
             if item.description_attribution:
                 item.description_attribution = {**item.description_attribution, "modified": True}
 
+        effective_deal_type = deal_type if deal_type is not None else item.deal_type
+        effective_price = price if price is not None else item.price
+        if effective_deal_type in ZERO_PRICE_DEAL_TYPES:
+            effective_price = 0.0
+        elif effective_price <= 0:
+            raise InvalidOperationError("Для продажи укажите цену больше нуля.")
+
+        normalized_region = region.strip() if region else None
+        if normalized_region == "":
+            normalized_region = None
+
         item.update_details(
             title=title,
             author=author,
             description=description,
-            price=price,
+            price=effective_price,
             image_url=image_url,
             characteristics=characteristics,
             stock=stock,
+            deal_type=deal_type,
+            region=normalized_region,
+            update_region=update_region,
         )
 
         updated_item = await self.item_repo.update(item)

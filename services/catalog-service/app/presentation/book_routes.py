@@ -89,6 +89,19 @@ async def titles(
     return [row[0] for row in result]
 
 
+@router.get("/book-descriptions/genres")
+async def genres(session: Session) -> list[str]:
+    result = await session.execute(
+        text("""
+            SELECT DISTINCT value
+            FROM book_editions, jsonb_array_elements_text(metadata_json::jsonb -> 'genres') AS value
+            WHERE value <> ''
+            ORDER BY value LIMIT 500
+        """)
+    )
+    return list(result.scalars())
+
+
 class UploadTooLarge(MultiPartException):
     pass
 

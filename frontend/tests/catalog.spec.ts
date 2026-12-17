@@ -18,12 +18,12 @@ for (const width of [360, 1280]) {
     } }));
     await page.goto('/?page=2');
     if (width === 360) await page.getByRole('button', { name: 'Фильтры' }).click();
-    await page.getByLabel('Состояние').fill('Отличное');
+    await page.getByLabel('Состояние').selectOption('Б/у');
     await page.getByLabel('Издательство').fill('Эксмо');
-    await page.getByLabel('Год от').fill('2000');
+    await page.getByLabel('Год от').selectOption('2000');
     const filtered = page.waitForRequest((request) => {
       const params = new URL(request.url()).searchParams;
-      return params.get('condition') === 'Отличное' && params.get('publisher') === 'Эксмо'
+      return params.get('condition') === 'Б/у' && params.get('publisher') === 'Эксмо'
         && params.get('year_from') === '2000' && params.get('page') === '1';
     });
     await page.getByRole('button', { name: 'Применить' }).click();

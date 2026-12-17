@@ -16,6 +16,14 @@ class ItemStatusEnum(str, Enum):
     BLOCKED = "BLOCKED"
 
 
+class DealTypeEnum(str, Enum):
+    GIVEAWAY = "GIVEAWAY"
+    EXCHANGE_PERMANENT = "EXCHANGE_PERMANENT"
+    EXCHANGE_TEMPORARY = "EXCHANGE_TEMPORARY"
+    EXCHANGE_OR_SELL = "EXCHANGE_OR_SELL"
+    SELL_ONLY = "SELL_ONLY"
+
+
 # --- Category DTOs ---
 
 
@@ -58,7 +66,11 @@ class ItemCreateRequest(BaseModel):
     author: str = Field(..., min_length=1, max_length=255, description="Автор книги")
     description: str = Field(..., min_length=1, description="Описание состояния и содержания")
     description_source_id: int | None = Field(default=None, gt=0)
-    price: float = Field(..., gt=0, description="Цена в рублях")
+    price: float = Field(default=0.0, ge=0, description="Цена в рублях (0 для отдачи/обмена)")
+    deal_type: DealTypeEnum = Field(
+        default=DealTypeEnum.SELL_ONLY, description="Тип сделки (продажа, обмен, даром)"
+    )
+    region: str | None = Field(default=None, max_length=120, description="Город или регион")
     category_id: int = Field(..., description="ID категории")
     stock: int = Field(default=1, ge=0, description="Остаток на складе")
     image_url: str | None = Field(default=None, description="Ссылка на фото обложки")
@@ -72,7 +84,9 @@ class ItemUpdateRequest(BaseModel):
     author: str | None = Field(default=None, min_length=1, max_length=255)
     description: str | None = Field(default=None, min_length=1)
     description_source_id: int | None = Field(default=None, gt=0)
-    price: float | None = Field(default=None, gt=0)
+    price: float | None = Field(default=None, ge=0)
+    deal_type: DealTypeEnum | None = None
+    region: str | None = Field(default=None, max_length=120)
     category_id: int | None = None
     stock: int | None = Field(default=None, ge=0)
     image_url: str | None = None
@@ -97,6 +111,8 @@ class ItemListItemResponse(BaseModel):
     title: str
     author: str
     price: float
+    deal_type: str = "SELL_ONLY"
+    region: str | None = None
     category_id: int
     seller_id: str
     status: str
@@ -105,6 +121,7 @@ class ItemListItemResponse(BaseModel):
     condition: str | None = None
     publisher: str | None = None
     year: int | None = None
+    genre: str | None = None
 
 
 class ItemResponse(BaseModel):
@@ -118,6 +135,8 @@ class ItemResponse(BaseModel):
     description: str
     description_attribution: DescriptionAttribution | None = None
     price: float
+    deal_type: str = "SELL_ONLY"
+    region: str | None = None
     category_id: int
     seller_id: str
     status: str
@@ -126,6 +145,7 @@ class ItemResponse(BaseModel):
     condition: str | None = None
     publisher: str | None = None
     year: int | None = None
+    genre: str | None = None
     characteristics: list[CharacteristicResponse] = Field(default_factory=list)
     category: CategoryResponse | None = None
     created_at: datetime | None = None
