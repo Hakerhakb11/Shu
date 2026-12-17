@@ -22,7 +22,6 @@ paths:
               required:
                 - email
                 - password
-                - role
               properties:
                 email:
                   type: string
@@ -136,3 +135,44 @@ paths:
       responses:
         '200':
           description: Успешный выход
+
+  /auth/become-seller:
+    post:
+      tags:
+        - Authentication
+      summary: Переход пользователя с ролью CLIENT в роль SELLER с выдачей новых токенов
+      operationId: becomeSeller
+      parameters:
+        - name: Authorization
+          in: header
+          required: true
+          description: Bearer access-токен текущего пользователя
+          schema:
+            type: string
+            example: Bearer eyJhbGciOiJSUzI1NiIs...
+      responses:
+        '200':
+          description: Роль обновлена (или уже SELLER), выданы новые токены
+          headers:
+            Set-Cookie:
+              schema:
+                type: string
+                example: refreshToken=abc123xyz; HttpOnly; Secure; SameSite=Strict; Path=/auth
+              description: Обновленный refresh-токен в защищенной HttpOnly cookie
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  accessToken:
+                    type: string
+                  tokenType:
+                    type: string
+                    example: Bearer
+                  expiresIn:
+                    type: integer
+                    example: 900
+        '400':
+          description: Переход в роль продавца недоступен для текущей роли
+        '401':
+          description: Access-токен отсутствует, невалиден или истек

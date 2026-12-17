@@ -12,7 +12,7 @@ interface CharDraft {
 const blankEdition = { condition: '', publisher: '', year: '' };
 
 export function SellerPage() {
-  const { user } = useAuth();
+  const { user, becomeSeller } = useAuth();
   const [categories, setCategories] = useState<Category[]>([]);
   const [publishedBooks, setPublishedBooks] = useState<BookListItem[]>([]);
   const [recentCreated, setRecentCreated] = useState<BookDetail[]>([]);
@@ -114,6 +114,9 @@ export function SellerPage() {
         setSuccess(`Книга «${updated.title}» обновлена`);
         setRecentCreated((prev) => prev.map((b) => (b.id === updated.id ? updated : b)));
       } else {
+        if (user?.role === 'CLIENT') {
+          await becomeSeller();
+        }
         const created = await catalogApi.createItem(payload);
         setSuccess(`Книга «${created.title}» создана и отправлена на модерацию (PENDING)`);
         setRecentCreated((prev) => [created, ...prev]);
@@ -174,6 +177,12 @@ export function SellerPage() {
   return (
     <section className="stack-lg">
       <h1>Кабинет продавца</h1>
+      {user?.role === 'CLIENT' && (
+        <div className="alert alert-warning">
+          Вы сейчас в роли покупателя (CLIENT). При публикации первого объявления аккаунту
+          автоматически будет выдана роль продавца (SELLER), а покупки останутся доступны.
+        </div>
+      )}
       {error && <div className="alert alert-error">{error}</div>}
       {success && <div className="alert alert-success">{success}</div>}
       {categories.length === 0 && (

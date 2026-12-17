@@ -5,6 +5,7 @@ import com.shu.auth.application.dto.LoginCommand;
 import com.shu.auth.application.dto.RegisteredUser;
 import com.shu.auth.application.dto.RegistrationCommand;
 import com.shu.auth.application.port.in.AuthUseCase;
+import com.shu.auth.domain.model.Role;
 import com.shu.auth.presentation.dto.*;
 import com.shu.auth.presentation.mapper.AuthPresentationMapper;
 import jakarta.servlet.http.HttpServletResponse;
@@ -33,7 +34,7 @@ public class AuthController {
         RegisteredUser user = auth.register(new RegistrationCommand(
                 request.email(),
                 request.password(),
-                request.role()));
+                request.role() != null ? request.role() : Role.CLIENT));
         return ResponseEntity.status(HttpStatus.CREATED).body(AuthPresentationMapper.toResponse(user));
     }
 
@@ -67,6 +68,21 @@ public class AuthController {
         response.addHeader(HttpHeaders.SET_COOKIE, ResponseCookie.from("refreshToken", "")
                 .httpOnly(true).secure(cookieSecure).sameSite("Strict").path("/auth").maxAge(0).build().toString());
         return ResponseEntity.ok().build();
+    }
+
+    @PostMapping("/become-seller")
+    public ResponseEntity<LoginResponse> becomeSeller(
+            @CookieValue(name = "refreshToken", required = false) String refreshToken,
+            @RequestHeader(name = HttpHeaders.AUTHORIZATION, required = false) String authorization,
+            HttpServletResponse response) {
+        String accessToken = authorization != null && authorization.startsWith("Bearer ")
+                ? authorization.substring(7) : null;
+        AuthTokens tokens = auth.becomeSeller(accessToken, refreshToken);
+        response.addHeader(HttpHeaders.SET_COOKIE, refreshCookie(tokens.refreshToken(), tokens.expiresIn()).toString());
+        return ResponseEntity.ok(new LoginResponse(
+                tokens.accessToken(),
+                "Bearer",
+                tokens.expiresIn()));
     }
 
     private ResponseCookie refreshCookie(String value, long expiresIn) {

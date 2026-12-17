@@ -235,6 +235,12 @@ export const authApi = {
       skipRefresh: true,
     });
   },
+
+  becomeSeller(): Promise<LoginResponse> {
+    return request<LoginResponse>('/auth/become-seller', {
+      method: 'POST',
+    });
+  },
 };
 
 export interface CatalogQuery {
