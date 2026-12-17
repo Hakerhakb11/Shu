@@ -145,4 +145,3 @@ cp .env.example .env
 
 
 ## Лицензия
-хз
