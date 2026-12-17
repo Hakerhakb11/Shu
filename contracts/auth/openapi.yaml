@@ -4,7 +4,10 @@ servers:
     description: Локальный Auth Service
 info:
   title: Auth Service API
-  description: Authentication and Authorization service (JWT, RSA keys, role management).
+  description: >-
+    Authentication, authorization, role transition (CLIENT to SELLER), and user
+    profile management service (RS256 JWT, rotating HttpOnly refresh cookies,
+    public profiles for catalog/chat).
   version: 0.1.0
 paths:
   /auth/register:
@@ -50,11 +53,19 @@ paths:
             application/json:
               schema:
                 type: object
+                required:
+                  - id
+                  - email
+                  - role
+                  - displayName
+                  - publicId
                 properties:
                   id:
                     type: string
+                    format: uuid
                   email:
                     type: string
+                    format: email
                   role:
                     type: string
                   displayName:
@@ -63,6 +74,10 @@ paths:
                     type: string
         '400':
           description: Пользователь с таким email уже существует или неверные данные
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
 
   /auth/login:
     post:
@@ -111,8 +126,18 @@ paths:
                   expiresIn:
                     type: integer
                     example: 900
+        '400':
+          description: Неверный формат запроса или невалидные поля
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '401':
           description: Неверный email или пароль
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
 
   /auth/refresh:
     post:
@@ -122,11 +147,20 @@ paths:
       operationId: refreshToken
       responses:
         '200':
-          description: Новый access токен
+          description: Новый access токен и ротированный refresh-токен в HttpOnly cookie
+          headers:
+            Set-Cookie:
+              schema:
+                type: string
+                example: refreshToken=abc123xyz; HttpOnly; Secure; SameSite=Strict; Path=/auth; Max-Age=2592000
+              description: Ротированный refresh-токен в защищенной HttpOnly cookie
           content:
             application/json:
               schema:
                 type: object
+                required:
+                  - accessToken
+                  - tokenType
                 properties:
                   accessToken:
                     type: string
@@ -135,16 +169,34 @@ paths:
                     example: Bearer
         '401':
           description: Токен недействителен или истек
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
 
   /auth/logout:
     post:
       tags:
         - Authentication
-      summary: Выход из системы (отзыв refresh токена)
+      summary: Выход из системы (отзыв refresh токена и опционально access токена в Redis)
       operationId: logoutUser
+      parameters:
+        - name: Authorization
+          in: header
+          required: false
+          description: Опциональный Bearer access-токен для добавления его jti в blacklist Redis
+          schema:
+            type: string
+            example: Bearer eyJhbGciOiJSUzI1NiIs...
       responses:
         '200':
           description: Успешный выход
+          headers:
+            Set-Cookie:
+              schema:
+                type: string
+                example: refreshToken=; HttpOnly; Secure; SameSite=Strict; Path=/auth; Max-Age=0
+              description: Очистка HttpOnly cookie refreshToken (Max-Age=0)
 
   /auth/become-seller:
     post:
@@ -184,8 +236,16 @@ paths:
                     example: 900
         '400':
           description: Переход в роль продавца недоступен для текущей роли
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '401':
           description: Access-токен отсутствует, невалиден или истек
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
 
   /auth/profile:
     get:
@@ -197,8 +257,10 @@ paths:
         - name: Authorization
           in: header
           required: true
+          description: Bearer access-токен текущего пользователя
           schema:
             type: string
+            example: Bearer eyJhbGciOiJSUzI1NiIs...
       responses:
         '200':
           description: Профиль пользователя
@@ -208,6 +270,10 @@ paths:
                 $ref: '#/components/schemas/UserProfileResponse'
         '401':
           description: Access-токен отсутствует, невалиден или истек
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
     put:
       tags:
         - Profile
@@ -217,8 +283,10 @@ paths:
         - name: Authorization
           in: header
           required: true
+          description: Bearer access-токен текущего пользователя
           schema:
             type: string
+            example: Bearer eyJhbGciOiJSUzI1NiIs...
       requestBody:
         required: true
         content:
@@ -233,7 +301,12 @@ paths:
                   maxLength: 100
                 avatarUrl:
                   type: string
+                  maxLength: 200000
                   nullable: true
+                  description: >-
+                    URL изображения (http:// или https://) либо растровый Data URI
+                    формата data:image/(png|jpeg|jpg|webp|gif);base64,...
+                    длиной не более 200 000 символов
       responses:
         '200':
           description: Обновлённый профиль
@@ -243,8 +316,16 @@ paths:
                 $ref: '#/components/schemas/UserProfileResponse'
         '400':
           description: Неверные данные профиля
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '401':
           description: Access-токен отсутствует, невалиден или истек
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
 
   /auth/users/{userId}:
     get:
@@ -266,8 +347,18 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/PublicUserProfileResponse'
+        '400':
+          description: Некорректный идентификатор пользователя
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '404':
           description: Пользователь не найден
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
 
   /auth/users/batch:
     post:
@@ -298,11 +389,23 @@ paths:
                 type: array
                 items:
                   $ref: '#/components/schemas/PublicUserProfileResponse'
+        '400':
+          description: Некорректный запрос (отсутствует userIds или превышен лимит 100 UUID)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
 
 components:
   schemas:
     UserProfileResponse:
       type: object
+      required:
+        - id
+        - publicId
+        - email
+        - displayName
+        - role
       properties:
         id:
           type: string
@@ -311,6 +414,7 @@ components:
           type: string
         email:
           type: string
+          format: email
         displayName:
           type: string
         avatarUrl:
@@ -320,6 +424,10 @@ components:
           type: string
     PublicUserProfileResponse:
       type: object
+      required:
+        - id
+        - publicId
+        - displayName
       properties:
         id:
           type: string
@@ -331,3 +439,27 @@ components:
         avatarUrl:
           type: string
           nullable: true
+    ErrorResponse:
+      type: object
+      required:
+        - timestamp
+        - status
+        - error
+        - message
+        - path
+      properties:
+        timestamp:
+          type: string
+          format: date-time
+        status:
+          type: integer
+          example: 400
+        error:
+          type: string
+          example: Bad Request
+        message:
+          type: string
+          example: Неверные данные запроса
+        path:
+          type: string
+          example: /auth/profile
