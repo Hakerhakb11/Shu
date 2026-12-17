@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from 'react';
 import {
+  ApiError,
   authApi,
   decodeUserFromJwt,
   getAccessToken,
@@ -16,7 +17,7 @@ import {
   setAccessToken,
   subscribeTokenChanges,
 } from '../api/client';
-import type { AuthUser, RegisterRole } from '../types';
+import type { AuthUser, LoginResponse, RegisterRole } from '../types';
 
 interface AuthContextValue {
   user: AuthUser | null;
@@ -24,6 +25,7 @@ interface AuthContextValue {
   login: (email: string, password: string) => Promise<void>;
   register: (email: string, password: string, role: RegisterRole) => Promise<void>;
   logout: () => Promise<void>;
+  becomeSeller: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -80,9 +82,28 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await pending;
   }, []);
 
+  const becomeSeller = useCallback(async () => {
+    await logoutFlight.current;
+    let data: LoginResponse;
+    try {
+      data = await authApi.becomeSeller();
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        const refreshed = await refreshAccessToken();
+        if (!refreshed) {
+          throw err;
+        }
+        data = await authApi.becomeSeller();
+      } else {
+        throw err;
+      }
+    }
+    setAccessToken(data.accessToken);
+  }, []);
+
   const value = useMemo(
-    () => ({ user, isRestoring, login, register, logout }),
-    [user, isRestoring, login, register, logout]
+    () => ({ user, isRestoring, login, register, logout, becomeSeller }),
+    [user, isRestoring, login, register, logout, becomeSeller]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

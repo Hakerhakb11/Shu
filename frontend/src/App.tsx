@@ -43,6 +43,7 @@ export function App() {
     [refreshCartCount]
   );
 
+  const canSell = user?.role === 'CLIENT' || user?.role === 'SELLER';
   const canModerate = user?.role === 'MODERATOR' || user?.role === 'ADMIN';
 
   const handleLogout = () => {
@@ -85,12 +86,12 @@ export function App() {
               </button>
             )}
 
-            {user?.role === 'SELLER' && (
+            {canSell && (
               <button
                 className={`nav-btn ${view === 'seller' ? 'active' : ''}`}
                 onClick={() => setView('seller')}
               >
-                Мои товары
+                {user?.role === 'SELLER' ? 'Мои товары' : 'Продать книгу'}
               </button>
             )}
 
@@ -140,10 +141,12 @@ export function App() {
             <AuthPage onSuccess={(mode) => finishAuth(mode, 'cart')} />
           ))}
         {view === 'seller' &&
-          (user?.role === 'SELLER' ? (
+          (canSell ? (
             <SellerPage />
           ) : (
-            <div className="alert alert-error">Раздел доступен только продавцам (SELLER).</div>
+            <div className="alert alert-error">
+              Раздел доступен покупателям и продавцам (CLIENT / SELLER).
+            </div>
           ))}
         {view === 'moderation' &&
           (canModerate ? (

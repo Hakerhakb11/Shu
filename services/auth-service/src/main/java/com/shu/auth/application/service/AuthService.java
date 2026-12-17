@@ -50,10 +50,11 @@ public class AuthService implements AuthUseCase {
     @Transactional
     public RegisteredUser register(RegistrationCommand command) {
         String email = command.email().trim().toLowerCase();
+        Role role = command.role() != null ? command.role() : Role.CLIENT;
         if (email.isBlank() || command.password().length() < 6) {
             throw new RegistrationException("Неверные данные регистрации");
         }
-        if (command.role() != Role.CLIENT && command.role() != Role.SELLER) {
+        if (role != Role.CLIENT && role != Role.SELLER) {
             throw new RegistrationException("Регистрация доступна только для ролей CLIENT и SELLER");
         }
         if (users.findByEmail(email).isPresent()) {
@@ -63,7 +64,7 @@ public class AuthService implements AuthUseCase {
                 UUID.randomUUID(),
                 email,
                 passwords.hash(command.password()),
-                command.role());
+                role);
         User saved = users.save(user);
         return new RegisteredUser(
                 saved.id(),
@@ -112,6 +113,41 @@ public class AuthService implements AuthUseCase {
                 // Невалидный access-токен не должен раскрывать детали.
             }
         }
+    }
+
+    @Override
+    @Transactional
+    public AuthTokens becomeSeller(String accessToken, String refreshToken) {
+        if (accessToken == null || accessToken.isBlank()) {
+            throw new AuthenticationException("Access-токен отсутствует");
+        }
+        TokenProvider.ParsedAccessToken parsed;
+        try {
+            parsed = tokens.parseAccessToken(accessToken);
+        } catch (RuntimeException exception) {
+            throw new AuthenticationException("Access-токен недействителен или истек");
+        }
+        UUID userId;
+        try {
+            userId = UUID.fromString(parsed.subject());
+        } catch (IllegalArgumentException exception) {
+            throw new AuthenticationException("Access-токен недействителен или истек");
+        }
+        User user = users.findById(userId)
+                .orElseThrow(() -> new AuthenticationException("Пользователь не найден"));
+        if (user.role() == Role.CLIENT) {
+            user = users.save(new User(
+                    user.id(),
+                    user.email(),
+                    user.passwordHash(),
+                    Role.SELLER));
+        } else if (user.role() != Role.SELLER) {
+            throw new RegistrationException("Переход в роль продавца доступен только для роли CLIENT");
+        }
+        if (refreshToken != null && !refreshToken.isBlank()) {
+            sessions.revoke(hashRefreshToken(refreshToken));
+        }
+        return issueTokens(user);
     }
 
     private AuthTokens issueTokens(User user) {

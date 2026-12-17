@@ -1,7 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { ApiError } from '../api/client';
 import { useAuth } from '../context/AuthContext';
-import type { RegisterRole } from '../types';
 
 interface AuthPageProps {
   onSuccess: (mode: 'login' | 'register') => void;
@@ -12,7 +11,6 @@ export function AuthPage({ onSuccess }: AuthPageProps) {
   const [mode, setMode] = useState<'login' | 'register'>('login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [role, setRole] = useState<RegisterRole>('CLIENT');
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -24,7 +22,7 @@ export function AuthPage({ onSuccess }: AuthPageProps) {
       if (mode === 'login') {
         await login(email.trim(), password);
       } else {
-        await register(email.trim(), password, role);
+        await register(email.trim(), password, 'CLIENT');
       }
       onSuccess(mode);
     } catch (err) {
@@ -83,16 +81,6 @@ export function AuthPage({ onSuccess }: AuthPageProps) {
               placeholder="Минимум 6 символов"
             />
           </label>
-
-          {mode === 'register' && (
-            <label>
-              Роль аккаунта
-              <select value={role} onChange={(e) => setRole(e.target.value as RegisterRole)}>
-                <option value="CLIENT">Покупатель (CLIENT)</option>
-                <option value="SELLER">Продавец (SELLER)</option>
-              </select>
-            </label>
-          )}
 
           {error && <div className="alert alert-error">{error}</div>}
 
