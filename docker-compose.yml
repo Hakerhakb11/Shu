@@ -70,8 +70,8 @@ services:
       CATALOG_DB_USER: ${CATALOG_DB_USER:-catalog_user}
       CATALOG_DB_PASSWORD: ${CATALOG_DB_PASSWORD:-catalog_password}
       REDIS_HOST: redis
-      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
-      OPENAI_BOOK_MODEL: ${OPENAI_BOOK_MODEL:-gpt-5.4-mini}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_BOOK_MODEL: ${GEMINI_BOOK_MODEL:-gemini-3.5-flash-lite}
     depends_on:
       catalog-postgres:
         condition: service_healthy

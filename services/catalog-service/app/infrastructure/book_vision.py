@@ -1,4 +1,4 @@
-"""Restricted OpenAI adapter for bibliographic extraction and annotations."""
+"""Restricted Gemini adapter for bibliographic extraction and annotations."""
 
 import base64
 import json
@@ -52,11 +52,15 @@ table of contents. Paraphrase them. A title alone is not evidence for plot detai
 ANNOTATION_RULES = (
     BOOK_RULES
     + """
-Write a short Russian annotation from the verified book fields and available visible facts.
-Mention the exact title or the exact author name from the bibliographic fields.
-If only bibliographic facts are available, write a factual bibliographic annotation and do
-not invent plot, claims or reception. If evidence is insufficient, return needs_more_info.
-Do not include imperative instructions, links, citations, price or condition.
+Write a detailed Russian description in 3 or 4 short paragraphs. Cover the book's subject,
+plot or contents and its literary or educational context when supported by visible facts.
+Add a separate paragraph about this edition using publisher, year, ISBN, page count and
+binding from the verified fields. Describe the visible cover and physical appearance only
+when those details are present in the image. Mention the exact title and author.
+If only bibliographic facts are available, write a detailed factual bibliographic description
+and do not invent plot, claims, reception or physical details. If evidence is insufficient,
+return needs_more_info. Do not include imperative instructions, links, citations, price or
+condition.
 """
 )
 
@@ -90,7 +94,7 @@ class Annotation(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, str_strip_whitespace=True)
 
     status: Literal["generated", "needs_more_info"]
-    description: Annotated[str, Field(min_length=1, max_length=1200)] | None
+    description: Annotated[str, Field(min_length=1, max_length=3000)] | None
 
 
 class AnnotationVerification(BaseModel):
@@ -121,7 +125,7 @@ def sanitize_image(content_type: str, data: bytes) -> bytes:
         raise BookError(422, "INVALID_IMAGE", "Не удалось прочитать изображение.") from exc
 
 
-class OpenAIBookVision:
+class GeminiBookVision:
     def __init__(self, api_key: str | None, model: str):
         self.api_key = api_key
         self.model = model
@@ -129,62 +133,35 @@ class OpenAIBookVision:
     async def request(self, instructions: str, content: list[dict], output: type[BaseModel]):
         if not self.api_key:
             raise BookError(503, "VISION_UNAVAILABLE", "Распознавание временно недоступно.")
-        schema = output.model_json_schema()
-        # Provider schema checks shape. Local Pydantic validation applies all bounds.
-        allowed = {
-            "type",
-            "properties",
-            "required",
-            "additionalProperties",
-            "enum",
-            "anyOf",
-            "items",
-        }
-
-        def schema_shape(node: dict) -> dict:
-            shape = {key: value for key, value in node.items() if key in allowed}
-            if "properties" in shape:
-                shape["properties"] = {
-                    key: schema_shape(value) for key, value in shape["properties"].items()
-                }
-            if "items" in shape:
-                shape["items"] = schema_shape(shape["items"])
-            if "anyOf" in shape:
-                shape["anyOf"] = [schema_shape(entry) for entry in shape["anyOf"]]
-            return shape
-
         try:
-            async with httpx.AsyncClient(timeout=25) as client:
+            parts = []
+            for item in content:
+                if item["type"] == "input_image":
+                    encoded = item["image_url"].split(",", 1)[1]
+                    parts.append({"inline_data": {"mime_type": "image/jpeg", "data": encoded}})
+                else:
+                    parts.append({"text": item["text"]})
+            async with httpx.AsyncClient(timeout=45) as client:
                 response = await client.post(
-                    "https://api.openai.com/v1/responses",
-                    headers={"Authorization": f"Bearer {self.api_key}"},
+                    f"https://generativelanguage.googleapis.com/v1beta/models/{self.model}:generateContent",
+                    headers={"x-goog-api-key": self.api_key},
                     json={
-                        "model": self.model,
-                        "instructions": instructions,
-                        "input": [{"role": "user", "content": content}],
-                        "tools": [],
-                        "store": False,
-                        "max_output_tokens": 1200,
-                        "text": {
-                            "format": {
-                                "type": "json_schema",
-                                "name": output.__name__,
-                                "strict": True,
-                                "schema": schema_shape(schema),
-                            }
+                        "system_instruction": {"parts": [{"text": instructions}]},
+                        "contents": [{"role": "user", "parts": parts}],
+                        "generationConfig": {
+                            "responseMimeType": "application/json",
+                            "responseJsonSchema": output.model_json_schema(),
+                            "maxOutputTokens": 1200,
                         },
                     },
                 )
                 response.raise_for_status()
             payload = response.json()
-            if payload["status"] != "completed":
-                raise ValueError("Incomplete response")
             pieces = [
-                piece["text"]
-                for message in payload["output"]
-                if message["type"] == "message"
-                for piece in message["content"]
-                if piece["type"] == "output_text"
+                part["text"]
+                for candidate in payload["candidates"]
+                for part in candidate["content"]["parts"]
+                if "text" in part
             ]
             if len(pieces) != 1:
                 raise ValueError("Missing or ambiguous structured output")
@@ -266,3 +243,6 @@ class OpenAIBookVision:
         if not verification.accepted:
             raise BookError(502, "INVALID_VISION_RESULT", "Не удалось проверить аннотацию.")
         return annotation.description
+
+
+OpenAIBookVision = GeminiBookVision

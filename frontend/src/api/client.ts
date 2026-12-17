@@ -160,7 +160,7 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
 
   const buildHeaders = (token: string | null): Headers => {
     const headers = new Headers(rawHeaders);
-    if (rest.body && !headers.has('Content-Type')) {
+    if (rest.body && !(rest.body instanceof FormData) && !headers.has('Content-Type')) {
       headers.set('Content-Type', 'application/json');
     }
     if (!skipAuth && token) {
@@ -275,6 +275,42 @@ export const catalogApi = {
 
   getItem(itemId: number): Promise<BookDetail> {
     return request<BookDetail>(`/catalog/items/${itemId}`, { skipAuth: true });
+  },
+
+  suggestFromPhotos(photos: File[], key: string, signal: AbortSignal) {
+    const body = new FormData();
+    photos.forEach((photo) => body.append('photos', photo));
+    return request<{
+      status: 'library' | 'generated' | 'needs_more_info' | 'unsupported_content';
+      hint?: string | null;
+      result?: {
+        book: {
+          title?: string | null;
+          author?: string | null;
+          isbn?: string | null;
+          publisher?: string | null;
+          year?: number | null;
+          pages?: number | null;
+          binding?: string | null;
+        };
+        description?: string | null;
+        description_id?: number | null;
+      } | null;
+    }>('/catalog/book-descriptions/suggest', {
+      method: 'POST',
+      headers: { 'Idempotency-Key': key },
+      body,
+      signal,
+    });
+  },
+
+  getBookAuthors(query?: string) {
+    const suffix = query?.trim() ? `?query=${encodeURIComponent(query.trim())}` : '';
+    return request<string[]>(`/catalog/book-descriptions/authors${suffix}`);
+  },
+
+  getBookGenres() {
+    return request<string[]>('/catalog/book-descriptions/genres');
   },
 
   createItem(payload: BookCreatePayload): Promise<BookDetail> {

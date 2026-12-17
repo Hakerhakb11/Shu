@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { Camera, Pencil, Plus, Trash2, X } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { Camera, Pencil, Plus, Sparkles, Trash2, X } from 'lucide-react';
 import { ApiError, catalogApi } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import {
@@ -22,6 +22,10 @@ export function SellerPage() {
   const { user, becomeSeller } = useAuth();
   const [categories, setCategories] = useState<Category[]>([]);
   const [publishedBooks, setPublishedBooks] = useState<BookListItem[]>([]);
+  const [authors, setAuthors] = useState<string[]>([]);
+  const [genres, setGenres] = useState<string[]>([]);
+  const [authorMenuOpen, setAuthorMenuOpen] = useState(false);
+  const [genreMenuOpen, setGenreMenuOpen] = useState(false);
   const [recentCreated, setRecentCreated] = useState<BookDetail[]>([]);
   const [editingId, setEditingId] = useState<number | null>(null);
 
@@ -42,14 +46,39 @@ export function SellerPage() {
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [photos, setPhotos] = useState<File[]>([]);
+  const [scanning, setScanning] = useState(false);
+  const [scanMessage, setScanMessage] = useState('');
+  const [descriptionSourceId, setDescriptionSourceId] = useState<number>();
+  const scanRequest = useRef<AbortController | null>(null);
+  const scanKey = useRef('');
+  const photoInput = useRef<HTMLInputElement>(null);
+  const [categorySearch, setCategorySearch] = useState('');
+
+  const categoryGroups = new Map<string, Category[]>();
+  const categoryQuery = categorySearch.trim().toLocaleLowerCase('ru');
+  for (const cat of [...categories].sort((a, b) => a.name.localeCompare(b.name, 'ru'))) {
+    if (String(cat.id) !== categoryId && !cat.name.toLocaleLowerCase('ru').includes(categoryQuery)) {
+      continue;
+    }
+    const initial = Array.from(cat.name.trim())[0]?.toLocaleUpperCase('ru') ?? '…';
+    const letter = /\p{L}/u.test(initial) ? initial : '#';
+    const group = categoryGroups.get(letter) ?? [];
+    group.push(cat);
+    categoryGroups.set(letter, group);
+  }
 
   const loadData = useCallback(async () => {
     try {
-      const [cats, page] = await Promise.all([
-        catalogApi.listCategories(),
-        catalogApi.listItems({ page: 1, size: 100 }),
+      const cats = await catalogApi.listCategories();
+      const [authorOptions, genreOptions] = await Promise.all([
+        catalogApi.getBookAuthors().catch(() => [] as string[]),
+        catalogApi.getBookGenres().catch(() => [] as string[]),
       ]);
       setCategories(cats);
+      setAuthors(authorOptions);
+      setGenres(genreOptions);
+      const page = await catalogApi.listItems({ page: 1, size: 100 });
       if (cats.length > 0) {
         setCategoryId((prev) => prev || String(cats[0].id));
       }
@@ -63,7 +92,77 @@ export function SellerPage() {
     loadData();
   }, [loadData]);
 
+  useEffect(() => () => scanRequest.current?.abort(), []);
+
+  const clearScan = () => {
+    setPhotos([]);
+    setScanMessage('');
+    setDescriptionSourceId(undefined);
+    scanKey.current = '';
+    if (photoInput.current) photoInput.current.value = '';
+  };
+
+  const recognizePhotos = async () => {
+    if (!photos.length || scanRequest.current) return;
+    if (
+      photos.length > 3 ||
+      photos.reduce((total, file) => total + file.size, 0) > 8 * 1024 * 1024
+    ) {
+      setScanMessage('Выберите до трёх фото общим размером не более 8 МиБ.');
+      return;
+    }
+    if (photos.some((file) => !['image/jpeg', 'image/png', 'image/webp'].includes(file.type))) {
+      setScanMessage('Поддерживаются только JPEG, PNG и WebP.');
+      return;
+    }
+    const controller = new AbortController();
+    scanRequest.current = controller;
+    scanKey.current ||= Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-');
+    setScanning(true);
+    setScanMessage('');
+    try {
+      const response = await catalogApi.suggestFromPhotos(
+        photos,
+        scanKey.current,
+        controller.signal
+      );
+      if (response.result) {
+        const { book, description: recognized, description_id: sourceId } = response.result;
+        if (book.title) setTitle(book.title);
+        if (book.author) setAuthor(book.author);
+        setEdition((current) => ({
+          condition: current.condition,
+          publisher: book.publisher ?? current.publisher,
+          year: book.year == null ? current.year : String(book.year),
+        }));
+        setChars((current) => {
+          const next = current.filter((entry) => !['ISBN', 'Страниц'].includes(entry.name));
+          if (book.isbn) next.push({ name: 'ISBN', value: book.isbn });
+          if (book.pages) next.push({ name: 'Страниц', value: String(book.pages) });
+          if (book.binding && !next.some((entry) => entry.name === 'Переплёт')) {
+            next.push({ name: 'Переплёт', value: book.binding });
+          }
+          return next;
+        });
+        if (recognized) {
+          setDescription(recognized);
+          setDescriptionSourceId(sourceId ?? undefined);
+        }
+      }
+      setScanMessage(response.hint ?? 'Проверьте заполненные поля перед сохранением.');
+    } catch (err) {
+      if (controller.signal.aborted) return;
+      if (err instanceof ApiError && err.status !== 409) scanKey.current = '';
+      setScanMessage(err instanceof ApiError ? err.message : 'Не удалось распознать книгу.');
+    } finally {
+      scanRequest.current = null;
+      if (!controller.signal.aborted) setScanning(false);
+    }
+  };
+
   const resetForm = () => {
+    clearScan();
+    setCategorySearch('');
     setEditingId(null);
     setTitle('');
     setAuthor('');
@@ -80,6 +179,7 @@ export function SellerPage() {
 
   const handleSubmitBook = async (e: FormEvent) => {
     e.preventDefault();
+    if (scanRequest.current) return;
     setError(null);
     setSuccess(null);
     const yearText = trimEditionText(edition.year);
@@ -112,6 +212,7 @@ export function SellerPage() {
       title: title.trim(),
       author: author.trim(),
       description: description.trim(),
+      description_source_id: descriptionSourceId,
       price: Number(price),
       category_id: Number(categoryId),
       stock: Number(stock),
@@ -145,6 +246,9 @@ export function SellerPage() {
     setError(null);
     try {
       const detail = await catalogApi.getItem(bookId);
+      if (scanRequest.current) return;
+      clearScan();
+      setCategorySearch('');
       setEditingId(detail.id);
       setTitle(detail.title);
       setAuthor(detail.author);
@@ -196,6 +300,10 @@ export function SellerPage() {
   };
 
   const trimmedPreviewUrl = imageUrl.trim();
+  const genreValue = chars.find((item) => item.name === 'Жанр')?.value ?? '';
+  const filteredAuthors = authors
+    .filter((item) => item.toLocaleLowerCase('ru').includes(author.toLocaleLowerCase('ru')))
+    .slice(0, 30);
 
   return (
     <section className="stack-lg">
@@ -230,6 +338,61 @@ export function SellerPage() {
           </h2>
 
           <form onSubmit={handleSubmitBook} className="space-y-8">
+            <div className="rounded-2xl border border-line bg-field/60 p-4 sm:p-5 space-y-3">
+              <div className="flex items-start gap-3">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-brand-soft text-brand">
+                  <Sparkles className="h-4 w-4" />
+                </span>
+                <div>
+                  <h3 className="m-0 text-base font-bold text-ink">Быстрое заполнение по фото</h3>
+                  <p className="mt-0.5 text-xs text-muted">
+                    Загрузите 1–3 фото обложки или титульного листа (JPEG, PNG, WebP до 8 МиБ),
+                    чтобы автоматически заполнить поля и аннотацию.
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+                <div className="flex-1 space-y-1.5">
+                  <label htmlFor="seller-photos" className="block text-sm font-semibold text-ink">
+                    Фото книги
+                  </label>
+                  <input
+                    id="seller-photos"
+                    ref={photoInput}
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    multiple
+                    disabled={scanning || submitting}
+                    className="cursor-pointer bg-surface file:mr-3 file:rounded-lg file:border-0 file:bg-brand-soft file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-brand"
+                    onChange={(e) => {
+                      setPhotos(Array.from(e.target.files ?? []));
+                      scanKey.current = '';
+                      setScanMessage('');
+                    }}
+                  />
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-secondary shrink-0 min-h-11"
+                  onClick={recognizePhotos}
+                  disabled={!photos.length || scanning || submitting}
+                >
+                  <Sparkles className="h-4 w-4" />
+                  {scanning ? 'Распознаём книгу…' : 'Распознать по фото'}
+                </button>
+              </div>
+
+              {scanMessage && (
+                <div
+                  role="status"
+                  className="rounded-xl bg-surface px-3.5 py-2.5 text-sm text-ink border border-line"
+                >
+                  {scanMessage}
+                </div>
+              )}
+            </div>
+
             <div className="space-y-4">
               <div className="space-y-1.5">
                 <label htmlFor="seller-title" className="block text-sm font-semibold text-ink">
@@ -239,12 +402,13 @@ export function SellerPage() {
                   <input
                     id="seller-title"
                     required
+                    readOnly={scanning}
                     value={title}
                     onChange={(e) => setTitle(e.target.value)}
                     placeholder="Например, Мастер и Маргарита"
                     className={title ? 'pr-10' : ''}
                   />
-                  {title && (
+                  {title && !scanning && (
                     <button
                       type="button"
                       aria-label="Очистить название"
@@ -261,24 +425,45 @@ export function SellerPage() {
                 <label htmlFor="seller-author" className="block text-sm font-semibold text-ink">
                   Автор
                 </label>
-                <div className="relative">
-                  <input
-                    id="seller-author"
-                    required
-                    value={author}
-                    onChange={(e) => setAuthor(e.target.value)}
-                    placeholder="Имя и фамилия автора"
-                    className={author ? 'pr-10' : ''}
-                  />
-                  {author && (
-                    <button
-                      type="button"
-                      aria-label="Очистить автора"
-                      onClick={() => setAuthor('')}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 rounded-full p-1 text-muted hover:bg-black/5 hover:text-ink cursor-pointer"
-                    >
-                      <X className="h-4 w-4" />
-                    </button>
+                <div className="suggestion-field">
+                  <div className="relative">
+                    <input
+                      id="seller-author"
+                      required
+                      readOnly={scanning}
+                      value={author}
+                      onFocus={() => setAuthorMenuOpen(true)}
+                      onBlur={() => window.setTimeout(() => setAuthorMenuOpen(false), 120)}
+                      onChange={(e) => setAuthor(e.target.value)}
+                      placeholder="Имя и фамилия автора"
+                      className={author ? 'pr-10' : ''}
+                    />
+                    {author && !scanning && (
+                      <button
+                        type="button"
+                        aria-label="Очистить автора"
+                        onClick={() => setAuthor('')}
+                        className="absolute right-3 top-1/2 -translate-y-1/2 rounded-full p-1 text-muted hover:bg-black/5 hover:text-ink cursor-pointer"
+                      >
+                        <X className="h-4 w-4" />
+                      </button>
+                    )}
+                  </div>
+                  {authorMenuOpen && filteredAuthors.length > 0 && (
+                    <div className="suggestion-menu">
+                      {filteredAuthors.map((item) => (
+                        <button
+                          type="button"
+                          key={item}
+                          onMouseDown={() => {
+                            setAuthor(item);
+                            setAuthorMenuOpen(false);
+                          }}
+                        >
+                          {item}
+                        </button>
+                      ))}
+                    </div>
                   )}
                 </div>
                 <p className="text-xs text-muted">
@@ -302,6 +487,7 @@ export function SellerPage() {
                     <button
                       key={preset}
                       type="button"
+                      disabled={scanning}
                       onClick={() => setEdition({ ...edition, condition: preset })}
                       className={`min-h-10 rounded-xl px-4 py-2 text-sm font-semibold transition-colors cursor-pointer ${
                         selected
@@ -322,6 +508,7 @@ export function SellerPage() {
                 <div className="relative">
                   <input
                     id="seller-condition"
+                    readOnly={scanning}
                     value={edition.condition}
                     maxLength={255}
                     onChange={(event) =>
@@ -330,7 +517,7 @@ export function SellerPage() {
                     placeholder="Новое, отличное, следы чтения..."
                     className={edition.condition ? 'pr-10' : ''}
                   />
-                  {edition.condition && (
+                  {edition.condition && !scanning && (
                     <button
                       type="button"
                       aria-label="Очистить состояние"
@@ -353,11 +540,86 @@ export function SellerPage() {
               </div>
 
               <div className="space-y-1.5">
+                <label htmlFor="seller-genre" className="block text-sm font-semibold text-ink">
+                  Жанр
+                </label>
+                <div className="suggestion-field">
+                  <div className="relative">
+                    <input
+                      id="seller-genre"
+                      readOnly={scanning}
+                      value={genreValue}
+                      onFocus={() => setGenreMenuOpen(true)}
+                      onBlur={() => window.setTimeout(() => setGenreMenuOpen(false), 120)}
+                      onChange={(e) =>
+                        setChars((current) => [
+                          ...current.filter((item) => item.name !== 'Жанр'),
+                          { name: 'Жанр', value: e.target.value },
+                        ])
+                      }
+                      placeholder="Выберите или введите жанр"
+                      className={genreValue ? 'pr-10' : ''}
+                    />
+                    {genreValue && !scanning && (
+                      <button
+                        type="button"
+                        aria-label="Очистить жанр"
+                        onClick={() =>
+                          setChars((current) => current.filter((item) => item.name !== 'Жанр'))
+                        }
+                        className="absolute right-3 top-1/2 -translate-y-1/2 rounded-full p-1 text-muted hover:bg-black/5 hover:text-ink cursor-pointer"
+                      >
+                        <X className="h-4 w-4" />
+                      </button>
+                    )}
+                  </div>
+                  {genreMenuOpen && genres.length > 0 && (
+                    <div className="suggestion-menu">
+                      {genres.slice(0, 50).map((item) => (
+                        <button
+                          type="button"
+                          key={item}
+                          onMouseDown={() => {
+                            setChars((current) => [
+                              ...current.filter((entry) => entry.name !== 'Жанр'),
+                              { name: 'Жанр', value: item },
+                            ]);
+                            setGenreMenuOpen(false);
+                          }}
+                        >
+                          {item}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {categories.length > 1 && (
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="seller-cat-search"
+                    className="block text-sm font-semibold text-ink"
+                  >
+                    Поиск категории
+                  </label>
+                  <input
+                    id="seller-cat-search"
+                    type="search"
+                    value={categorySearch}
+                    onChange={(e) => setCategorySearch(e.target.value)}
+                    placeholder="Название категории"
+                  />
+                </div>
+              )}
+
+              <div className="space-y-1.5">
                 <label htmlFor="seller-category" className="block text-sm font-semibold text-ink">
                   Категория
                 </label>
                 <select
                   id="seller-category"
+                  aria-label="Категория"
                   required
                   value={categoryId}
                   disabled={categories.length === 0}
@@ -366,10 +628,14 @@ export function SellerPage() {
                   <option value="" disabled>
                     Выберите категорию
                   </option>
-                  {categories.map((cat) => (
-                    <option key={cat.id} value={cat.id}>
-                      {cat.name}
-                    </option>
+                  {[...categoryGroups].map(([letter, group]) => (
+                    <optgroup key={letter} label={letter}>
+                      {group.map((cat) => (
+                        <option key={cat.id} value={cat.id}>
+                          {cat.name}
+                        </option>
+                      ))}
+                    </optgroup>
                   ))}
                 </select>
               </div>
@@ -382,6 +648,7 @@ export function SellerPage() {
                   <div className="relative">
                     <input
                       id="seller-publisher"
+                      readOnly={scanning}
                       value={edition.publisher}
                       maxLength={255}
                       onChange={(event) =>
@@ -390,7 +657,7 @@ export function SellerPage() {
                       placeholder="Например, Эксмо"
                       className={edition.publisher ? 'pr-10' : ''}
                     />
-                    {edition.publisher && (
+                    {edition.publisher && !scanning && (
                       <button
                         type="button"
                         aria-label="Очистить издательство"
@@ -410,6 +677,7 @@ export function SellerPage() {
                   <div className="relative">
                     <input
                       id="seller-year"
+                      readOnly={scanning}
                       value={edition.year}
                       maxLength={4}
                       inputMode="numeric"
@@ -417,7 +685,7 @@ export function SellerPage() {
                       placeholder="Например, 2021"
                       className={edition.year ? 'pr-10' : ''}
                     />
-                    {edition.year && (
+                    {edition.year && !scanning && (
                       <button
                         type="button"
                         aria-label="Очистить год издания"
@@ -528,6 +796,7 @@ export function SellerPage() {
                   id="seller-description"
                   rows={4}
                   required
+                  readOnly={scanning}
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
                   placeholder="Расскажите о состоянии книги, заметках, особенностях издания..."
@@ -580,7 +849,7 @@ export function SellerPage() {
               <button
                 type="submit"
                 className="btn btn-primary min-h-12 px-6"
-                disabled={submitting || categories.length === 0}
+                disabled={submitting || scanning || categories.length === 0}
               >
                 {submitting
                   ? 'Сохранение...'
@@ -593,6 +862,7 @@ export function SellerPage() {
                   type="button"
                   className="btn btn-secondary min-h-12 px-5"
                   onClick={resetForm}
+                  disabled={scanning}
                 >
                   Отмена
                 </button>
@@ -662,6 +932,7 @@ export function SellerPage() {
                       <button
                         type="button"
                         className="btn btn-secondary btn-sm"
+                        disabled={scanning}
                         onClick={() => handleStartEdit(book.id)}
                       >
                         <Pencil className="h-3.5 w-3.5" />

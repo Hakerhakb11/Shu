@@ -151,6 +151,49 @@ test('seller writes edition fields and preserves duplicate ordering on an unrela
   await expect(page.getByText(/создана и отправлена на модерацию/)).toBeVisible();
 });
 
+test('seller scans a photo and chooses a category from the full list', async ({ page }) => {
+  const token = 'header.' + Buffer.from(JSON.stringify({ sub: 'seller', role: 'SELLER' })).toString('base64url') + '.signature';
+  await page.route('**/auth/refresh', (route) => route.fulfill({ json: { accessToken: token } }));
+  await page.route('**/catalog/recommendations', (route) => route.fulfill({ json: { items: [] } }));
+  await page.route('**/cart', (route) => route.fulfill({ json: { items: [] } }));
+  await page.route('**/catalog/categories', (route) => route.fulfill({
+    json: [{ id: 2, name: 'Фантастика' }, { id: 1, name: 'Детективы' }, { id: 3, name: 'Поэзия' }],
+  }));
+  await page.route('**/catalog/items?*', (route) => route.fulfill({
+    json: { items: [], total: 0, page: 1, pages: 1 },
+  }));
+  await page.route('**/catalog/book-descriptions/suggest', (route) => {
+    expect(route.request().headers()['content-type']).toMatch(/^multipart\/form-data; boundary=/);
+    expect(route.request().headers()['idempotency-key']).toBeTruthy();
+    return route.fulfill({
+      json: {
+        status: 'library',
+        result: { book: { title: 'Книга с фото', author: 'Автор книги' }, description: 'Аннотация', description_id: 7 },
+      },
+    });
+  });
+  await page.route('**/catalog/items', (route) => route.fulfill({
+    json: { ...book, id: 9, status: 'PENDING' },
+  }));
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Мои товары' }).click();
+  await expect(page.getByLabel('Категория', { exact: true }).locator('option')).toHaveCount(4);
+  await page.getByLabel('Поиск категории').fill('поэз');
+  await expect(page.getByRole('option', { name: 'Детективы' })).toHaveCount(0);
+  await page.getByLabel('Категория', { exact: true }).selectOption('3');
+  await page.getByLabel('Фото книги').setInputFiles({
+    name: 'cover.jpg', mimeType: 'image/jpeg', buffer: Buffer.from('mock photo'),
+  });
+  await page.getByRole('button', { name: 'Распознать по фото' }).click();
+  await expect(page.getByLabel('Название', { exact: true })).toHaveValue('Книга с фото');
+  await expect(page.getByLabel('Автор')).toHaveValue('Автор книги');
+  await expect(page.getByLabel('Описание')).toHaveValue('Аннотация');
+  await page.getByLabel('Цена (₽)').fill('200');
+  const created = page.waitForRequest((request) => request.method() === 'POST' && request.url().endsWith('/catalog/items'));
+  await page.getByRole('button', { name: 'Отправить на модерацию' }).click();
+  expect((await created).postDataJSON()).toMatchObject({ category_id: 3, description_source_id: 7 });
+});
+
 test('late catalog responses leave the latest search visible', async ({ page }) => {
   let release = () => {};
   const wait = new Promise<void>((resolve) => { release = resolve; });
