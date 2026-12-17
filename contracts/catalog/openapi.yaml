@@ -121,6 +121,13 @@ paths:
           description: Год издания до (включительно)
           title: Year To
         description: Год издания до (включительно)
+      - name: sort
+        in: query
+        required: false
+        schema:
+          type: string
+          enum: [price_asc, price_desc, condition]
+        description: Сортировка до пагинации. По состоянию сначала новые книги, затем б/у.
       responses:
         '200':
           description: Successful Response

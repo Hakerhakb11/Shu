@@ -21,10 +21,12 @@ for (const width of [360, 1280]) {
     await page.getByLabel('Состояние').selectOption('Б/у');
     await page.getByLabel('Издательство').fill('Эксмо');
     await page.getByLabel('Год от').selectOption('2000');
+    await page.getByLabel('Сортировка').selectOption('price_asc');
     const filtered = page.waitForRequest((request) => {
       const params = new URL(request.url()).searchParams;
       return params.get('condition') === 'Б/у' && params.get('publisher') === 'Эксмо'
-        && params.get('year_from') === '2000' && params.get('page') === '1';
+        && params.get('year_from') === '2000' && params.get('page') === '1'
+        && params.get('sort') === 'price_asc';
     });
     await page.getByRole('button', { name: 'Применить' }).click();
     await filtered;
@@ -111,8 +113,10 @@ test('seller writes edition fields and preserves duplicate ordering on an unrela
   await page.goto('/');
   await page.getByRole('button', { name: 'Мои товары' }).click();
   await page.getByRole('button', { name: 'Править', exact: true }).click();
-  await expect(page.getByLabel('Состояние')).toHaveValue('Отличное');
-  await expect(page.getByLabel('Год издания')).toHaveValue('старый');
+  const condition = page.getByRole('textbox', { name: 'Состояние', exact: true });
+  await expect(condition).toHaveValue('Отличное');
+  const year = page.getByRole('textbox', { name: 'Год издания', exact: true });
+  await expect(year).toHaveValue('старый');
   await page.getByLabel('Цена (₽)').fill('300');
   const update = page.waitForRequest((request) => request.method() === 'PUT');
   await page.getByRole('button', { name: 'Сохранить изменения' }).click();
@@ -123,24 +127,24 @@ test('seller writes edition fields and preserves duplicate ordering on an unrela
     { name: '\tyear\r', value: 'старый' },
   ]);
   await page.getByRole('button', { name: 'Править', exact: true }).click();
-  await expect(page.getByLabel('Состояние')).toHaveValue('Отличное');
-  await page.getByLabel('Состояние').clear();
-  await page.getByLabel('Год издания').clear();
+  await expect(condition).toHaveValue('Отличное');
+  await condition.clear();
+  await year.clear();
   const cleared = page.waitForRequest((request) => request.method() === 'PUT');
   await page.getByRole('button', { name: 'Сохранить изменения' }).click();
   expect((await cleared).postDataJSON().characteristics).toEqual([{ name: 'ISBN', value: '123' }]);
 
   await expect(page.getByRole('heading', { name: 'Добавить новую книгу' })).toBeVisible();
-  await page.locator('form').filter({ has: page.getByLabel('Автор') }).getByLabel('Название', { exact: true }).fill('Книга');
-  await page.getByLabel('Автор').fill('Автор');
+  await page.getByRole('textbox', { name: 'Название', exact: true }).fill('Книга');
+  await page.getByRole('textbox', { name: 'Автор', exact: true }).fill('Автор');
   await page.getByLabel('Описание').fill('Описание');
   await page.getByLabel('Цена (₽)').fill('200');
-  await page.getByLabel('Состояние').fill('Хорошее');
+  await condition.fill('Хорошее');
   await page.getByLabel('Издательство').fill('Эксмо');
-  await page.getByLabel('Год издания').fill('190x');
+  await year.fill('190x');
   await page.getByRole('button', { name: 'Отправить на модерацию' }).click();
   await expect(page.getByText('Укажите год от 1 до 9999 без ведущих нулей.')).toBeVisible();
-  await page.getByLabel('Год издания').fill('1901');
+  await year.fill('1901');
   const created = page.waitForRequest((request) => request.method() === 'POST' && request.url().endsWith('/catalog/items'));
   await page.getByRole('button', { name: 'Отправить на модерацию' }).click();
   expect((await created).postDataJSON().characteristics).toEqual(expect.arrayContaining([
@@ -186,7 +190,7 @@ test('seller scans a photo and chooses a category from the full list', async ({ 
   });
   await page.getByRole('button', { name: 'Распознать по фото' }).click();
   await expect(page.getByLabel('Название', { exact: true })).toHaveValue('Книга с фото');
-  await expect(page.getByLabel('Автор')).toHaveValue('Автор книги');
+  await expect(page.getByRole('textbox', { name: 'Автор', exact: true })).toHaveValue('Автор книги');
   await expect(page.getByLabel('Описание')).toHaveValue('Аннотация');
   await page.getByLabel('Цена (₽)').fill('200');
   const created = page.waitForRequest((request) => request.method() === 'POST' && request.url().endsWith('/catalog/items'));

@@ -184,7 +184,7 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
   });
 
   checkSession();
-  if (response.status === 401 && !skipRefresh && !path.startsWith('/auth/')) {
+  if (response.status === 401 && !skipAuth && !skipRefresh && !path.startsWith('/auth/')) {
     const newToken = await refreshAccessToken();
     checkSession();
     if (newToken) {
@@ -255,6 +255,7 @@ export interface CatalogQuery {
   publisher?: string;
   year_from?: number;
   year_to?: number;
+  sort?: string;
   region?: string;
   deal_type?: DealType[];
   genre?: string;
@@ -273,6 +274,7 @@ export const catalogApi = {
     if (query.publisher) params.set('publisher', query.publisher);
     if (query.year_from !== undefined) params.set('year_from', String(query.year_from));
     if (query.year_to !== undefined) params.set('year_to', String(query.year_to));
+    if (query.sort) params.set('sort', query.sort);
     if (query.region?.trim()) params.set('region', query.region.trim());
     if (query.genre?.trim()) params.set('genre', query.genre.trim());
     query.deal_type?.forEach((dt) => params.append('deal_type', dt));

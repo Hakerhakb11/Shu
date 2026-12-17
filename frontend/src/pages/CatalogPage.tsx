@@ -95,17 +95,12 @@ export function CatalogPage({ onCartChanged, onRequireAuth }: {
       publisher: applied.get('publisher') ?? undefined,
       year_from: number('year_from'),
       year_to: number('year_to'),
+      sort: applied.get('sort') ?? undefined,
       region: applied.get('region') ?? undefined,
       genre: applied.get('genre') ?? undefined,
       deal_type: selectedDeals.length > 0 ? selectedDeals : undefined,
     }).then((result) => {
-      if (!current) return;
-      const sort = applied.get('sort');
-      const items = [...result.items];
-      if (sort === 'price_asc') items.sort((a, b) => a.price - b.price);
-      if (sort === 'price_desc') items.sort((a, b) => b.price - a.price);
-      if (sort === 'condition') items.sort((a, b) => (a.condition ?? '').localeCompare(b.condition ?? '', 'ru'));
-      setData({ ...result, items });
+      if (current) setData(result);
     }).catch((failure) => {
       if (current) {
         setData(null);
