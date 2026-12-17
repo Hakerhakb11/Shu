@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { ApiError, catalogApi, recommendationsApi } from '../api/client';
+import { formatBookPrice, getDealTypeLabel, isExchangeOnlyDeal } from '../dealTypes';
 import { isEditionCharacteristic } from '../editionCharacteristics';
 import type { BookDetail } from '../types';
 import { BookCover } from './BookCover';
@@ -96,10 +97,15 @@ export function BookModal({ bookId, onClose, onAddToCart, canAddToCart, recommen
             <BookCover src={book.image_url} />
           </div>
           <div className="book-detail-info">
-            <span className="badge">{book.category?.name ?? `Категория #${book.category_id}`}</span>
+            <div className="mb-2 flex flex-wrap gap-2">
+              <span className="badge">{book.category?.name ?? `Категория #${book.category_id}`}</span>
+              {book.deal_type && book.deal_type !== 'SELL_ONLY' && (
+                <span className="badge">{getDealTypeLabel(book.deal_type)}</span>
+              )}
+            </div>
             <h2>{book.title}</h2>
             <p className="book-author">{book.author}</p>
-            <strong className="book-price-lg">{book.price.toFixed(2)} ₽</strong>
+            <strong className="book-price-lg">{formatBookPrice(book.price, book.deal_type)}</strong>
             <p className="muted">Остаток: {book.stock}</p>
             <BookMetadata book={book} />
             <p className="book-description">{book.description}</p>
@@ -119,11 +125,28 @@ export function BookModal({ bookId, onClose, onAddToCart, canAddToCart, recommen
                 ))}
               </dl>
             )}
-            <button type="button" className="btn btn-primary" disabled={book.stock <= 0 || adding} onClick={async () => {
-              setAdding(true);
-              try { await onAddToCart(book.id); } finally { setAdding(false); }
-            }}>
-              {book.stock <= 0 ? 'Нет в наличии' : adding ? 'Добавление…' : canAddToCart ? 'В корзину' : 'Войдите, чтобы добавить'}
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={book.stock <= 0 || adding || isExchangeOnlyDeal(book.deal_type)}
+              onClick={async () => {
+                setAdding(true);
+                try {
+                  await onAddToCart(book.id);
+                } finally {
+                  setAdding(false);
+                }
+              }}
+            >
+              {book.stock <= 0
+                ? 'Нет в наличии'
+                : isExchangeOnlyDeal(book.deal_type)
+                  ? 'Только обмен'
+                  : adding
+                    ? 'Добавление…'
+                    : canAddToCart
+                      ? 'В корзину'
+                      : 'Войдите, чтобы добавить'}
             </button>
           </div>
         </div>

@@ -43,6 +43,10 @@ class ItemModel(Base):
     description = Column(Text, nullable=False)
     description_attribution = Column(JSON, nullable=True)
     price = Column(Float, nullable=False, index=True)
+    deal_type = Column(
+        String(32), nullable=False, default="SELL_ONLY", server_default="SELL_ONLY", index=True
+    )
+    region = Column(String(120), nullable=True, index=True)
     category_id = Column(
         Integer, ForeignKey("categories.id", ondelete="RESTRICT"), nullable=False, index=True
     )
