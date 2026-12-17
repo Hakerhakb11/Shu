@@ -8,7 +8,7 @@ import org.springframework.context.annotation.Configuration;
 
 /**
  * Маршрутизация по префиксу пути. Путь передаётся сервису без изменений:
- * в контрактах пути уже содержат префикс (/auth/..., /catalog/..., /cart/...).
+ * в контрактах пути уже содержат префикс (/auth/..., /catalog/..., /cart/..., /chat/...).
  */
 @Configuration
 public class RoutesConfig {
@@ -17,11 +17,15 @@ public class RoutesConfig {
     RouteLocator routes(RouteLocatorBuilder builder,
                         @Value("${services.auth-url}") String authUrl,
                         @Value("${services.catalog-url}") String catalogUrl,
-                        @Value("${services.cart-url}") String cartUrl) {
+                        @Value("${services.cart-url}") String cartUrl,
+                        @Value("${services.chat-url}") String chatUrl) {
+        String chatWsUrl = chatUrl.replaceFirst("^http", "ws");
         return builder.routes()
                 .route("auth",    r -> r.path("/auth/**").uri(authUrl))
                 .route("catalog", r -> r.path("/catalog/**").uri(catalogUrl))
                 .route("cart",    r -> r.path("/cart/**").uri(cartUrl))
+                .route("chat-ws", r -> r.path("/chat/ws").uri(chatWsUrl))
+                .route("chat",    r -> r.path("/chat/**").uri(chatUrl))
                 .build();
     }
 }

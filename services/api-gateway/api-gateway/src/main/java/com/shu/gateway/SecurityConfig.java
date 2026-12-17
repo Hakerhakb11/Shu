@@ -6,8 +6,10 @@ import org.springframework.http.HttpMethod;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.reactive.EnableWebFluxSecurity;
 import org.springframework.security.config.web.server.ServerHttpSecurity;
+import org.springframework.security.oauth2.server.resource.authentication.BearerTokenAuthenticationToken;
 import org.springframework.security.oauth2.server.resource.web.server.authentication.ServerBearerTokenAuthenticationConverter;
 import org.springframework.security.web.server.SecurityWebFilterChain;
+import org.springframework.util.StringUtils;
 import reactor.core.publisher.Mono;
 
 /**
@@ -38,10 +40,26 @@ public class SecurityConfig {
                         .anyExchange().authenticated())
                 .oauth2ResourceServer(o -> o
                         // на /auth/** токен не проверяем: logout должен работать и с просроченным токеном
-                        .bearerTokenConverter(exchange ->
-                                exchange.getRequest().getPath().value().startsWith("/auth/")
-                                        ? Mono.empty()
-                                        : bearer.convert(exchange))
+                        .bearerTokenConverter(exchange -> {
+                            String path = exchange.getRequest().getPath().value();
+                            if (path.startsWith("/auth/")) {
+                                return Mono.empty();
+                            }
+                            if ("/chat/ws".equals(path)) {
+                                return bearer.convert(exchange)
+                                        .switchIfEmpty(Mono.defer(() -> {
+                                            var queryParams = exchange.getRequest().getQueryParams();
+                                            String token = queryParams.getFirst("access_token");
+                                            if (!StringUtils.hasText(token)) {
+                                                token = queryParams.getFirst("token");
+                                            }
+                                            return StringUtils.hasText(token)
+                                                    ? Mono.just(new BearerTokenAuthenticationToken(token))
+                                                    : Mono.empty();
+                                        }));
+                            }
+                            return bearer.convert(exchange);
+                        })
                         .jwt(Customizer.withDefaults()))
                 .build();
     }

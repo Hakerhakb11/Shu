@@ -125,3 +125,40 @@ export interface CartItemQuantityResponse {
 export interface RecommendationsResponse {
   items: BookListItem[];
 }
+
+export interface ChatMessage {
+  id: string;
+  conversation_id: string;
+  sender_id: string;
+  body: string;
+  is_read: boolean;
+  read_at: string | null;
+  created_at: string;
+}
+
+export interface ChatConversation {
+  id: string;
+  item_id: number;
+  buyer_id: string;
+  seller_id: string;
+  item_title: string;
+  item_image_url: string | null;
+  item_price: number | null;
+  item_deal_type: DealType | null;
+  last_message: ChatMessage | null;
+  unread_count: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export type ChatWsEvent =
+  | { type: 'pong' }
+  | { type: 'message.new'; conversation_id: string; message: ChatMessage }
+  | {
+      type: 'messages.read';
+      conversation_id: string;
+      reader_id: string;
+      read_at: string;
+      updated: number;
+    }
+  | { type: 'error'; error_code?: string; detail?: string };

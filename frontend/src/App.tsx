@@ -4,34 +4,60 @@ import {
   BookOpen,
   LogIn,
   LogOut,
+  MessageCircle,
   PlusCircle,
   ShieldCheck,
   ShoppingBag,
 } from 'lucide-react';
-import { cartApi } from './api/client';
+import { cartApi, chatApi } from './api/client';
 import { useAuth } from './context/AuthContext';
 import { AuthPage } from './pages/AuthPage';
 import { CartPage } from './pages/CartPage';
 import { CatalogPage } from './pages/CatalogPage';
+import { ChatPage } from './pages/ChatPage';
 import { ModerationPage } from './pages/ModerationPage';
 import { SellerPage } from './pages/SellerPage';
+import type { BookDetail, BookListItem } from './types';
 
-type View = 'catalog' | 'cart' | 'seller' | 'moderation' | 'auth';
+type View = 'catalog' | 'cart' | 'chat' | 'seller' | 'moderation' | 'auth';
+
+function clearBookParamFromUrl() {
+  const params = new URLSearchParams(window.location.search);
+  if (!params.has('book')) return;
+  params.delete('book');
+  const nextSearch = params.toString();
+  window.history.replaceState(
+    null,
+    '',
+    window.location.pathname + (nextSearch ? `?${nextSearch}` : '')
+  );
+}
 
 export function App() {
   const { user, isRestoring, logout } = useAuth();
   const [view, setView] = useState<View>('catalog');
   const [cartCount, setCartCount] = useState(0);
+  const [cartQuantities, setCartQuantities] = useState<Record<number, number>>({});
+  const [unreadChatCount, setUnreadChatCount] = useState(0);
+  const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
 
   const refreshCartCount = useCallback(async () => {
     if (!user) {
       setCartCount(0);
+      setCartQuantities({});
       return;
     }
     try {
       const cart = await cartApi.getCart();
       const totalQty = cart.items.reduce((acc, item) => acc + item.quantity, 0);
+      const nextQuantities: Record<number, number> = {};
+      for (const item of cart.items) {
+        if (item.quantity > 0) {
+          nextQuantities[item.item_id] = item.quantity;
+        }
+      }
       setCartCount(totalQty);
+      setCartQuantities(nextQuantities);
     } catch {
       // Корзина может быть временно недоступна
     }
@@ -41,8 +67,58 @@ export function App() {
     refreshCartCount();
   }, [refreshCartCount]);
 
+  const refreshUnreadChatCount = useCallback(async () => {
+    if (!user) {
+      setUnreadChatCount(0);
+      return;
+    }
+    try {
+      const res = await chatApi.getUnreadCount();
+      setUnreadChatCount(res.unread_count);
+    } catch {
+      // Сервис чата может быть временно недоступен
+    }
+  }, [user]);
+
+  useEffect(() => {
+    void refreshUnreadChatCount();
+    if (!user) return;
+    const timer = window.setInterval(() => {
+      void refreshUnreadChatCount();
+    }, 30000);
+    return () => window.clearInterval(timer);
+  }, [user, refreshUnreadChatCount]);
+
+  const handleMessageSeller = useCallback(
+    async (book: BookListItem | BookDetail) => {
+      if (!user) {
+        setView('auth');
+        return;
+      }
+      const conversation = await chatApi.createConversation(book.id);
+      clearBookParamFromUrl();
+      setActiveConversationId(conversation.id);
+      setView('chat');
+    },
+    [user]
+  );
+
+  const handleOpenCart = useCallback(() => {
+    clearBookParamFromUrl();
+    setView('cart');
+  }, []);
+
   const handleCartChanged = useCallback(
-    (nextCount?: number) => {
+    (nextCount?: number, nextQuantities?: Record<number, number>) => {
+      if (nextQuantities) {
+        setCartQuantities(nextQuantities);
+        setCartCount(
+          typeof nextCount === 'number'
+            ? nextCount
+            : Object.values(nextQuantities).reduce((acc, qty) => acc + qty, 0)
+        );
+        return;
+      }
       if (typeof nextCount === 'number') {
         setCartCount(nextCount);
         return;
@@ -57,6 +133,9 @@ export function App() {
 
   const handleLogout = () => {
     setCartCount(0);
+    setCartQuantities({});
+    setUnreadChatCount(0);
+    setActiveConversationId(null);
     setView('catalog');
     void logout();
   };
@@ -115,6 +194,22 @@ export function App() {
                 {cartCount > 0 && (
                   <span className="inline-flex min-w-5 items-center justify-center rounded-full bg-brand px-1.5 py-0.5 text-xs font-semibold text-white">
                     {cartCount}
+                  </span>
+                )}
+              </button>
+            )}
+
+            {user && (
+              <button
+                type="button"
+                className={navBtnClass(view === 'chat')}
+                onClick={() => setView('chat')}
+              >
+                <MessageCircle className="h-4 w-4" />
+                Сообщения
+                {unreadChatCount > 0 && (
+                  <span className="inline-flex min-w-5 items-center justify-center rounded-full bg-brand px-1.5 py-0.5 text-xs font-semibold text-white">
+                    {unreadChatCount}
                   </span>
                 )}
               </button>
@@ -186,8 +281,11 @@ export function App() {
       <main className="container main-content">
         {view === 'catalog' && (
           <CatalogPage
+            cartQuantities={cartQuantities}
             onCartChanged={handleCartChanged}
+            onOpenCart={handleOpenCart}
             onRequireAuth={() => setView('auth')}
+            onMessageSeller={handleMessageSeller}
           />
         )}
         {view === 'cart' &&
@@ -198,6 +296,17 @@ export function App() {
             />
           ) : (
             <AuthPage onSuccess={(mode) => finishAuth(mode, 'cart')} />
+          ))}
+        {view === 'chat' &&
+          (user ? (
+            <ChatPage
+              initialConversationId={activeConversationId}
+              onSelectConversation={setActiveConversationId}
+              onUnreadChanged={setUnreadChatCount}
+              onGoToCatalog={() => setView('catalog')}
+            />
+          ) : (
+            <AuthPage onSuccess={(mode) => finishAuth(mode, 'chat')} />
           ))}
         {view === 'seller' &&
           (canSell ? (

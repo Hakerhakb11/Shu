@@ -9,7 +9,11 @@ export default defineConfig({
   server: {
     port: 5173,
     proxy: {
-      '^/(auth|catalog|cart)(/|$)': {
+      '/chat/ws': {
+        target: gatewayTarget,
+        ws: true,
+      },
+      '^/(auth|catalog|cart|chat)(/|$)': {
         target: gatewayTarget,
         configure(proxy) {
           proxy.on('proxyReq', (outgoing, request) => {

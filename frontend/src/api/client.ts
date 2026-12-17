@@ -6,6 +6,8 @@ import type {
   CartItemQuantityResponse,
   CartResponse,
   Category,
+  ChatConversation,
+  ChatMessage,
   DealType,
   LoginResponse,
   ModerationTargetStatus,
@@ -407,5 +409,49 @@ export const recommendationsApi = {
       recommendationSession,
       signal: recommendationSession,
     });
+  },
+};
+
+export function getChatWebSocketUrl(token: string): string {
+  const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+  return `${protocol}//${window.location.host}/chat/ws?access_token=${encodeURIComponent(token)}`;
+}
+
+export const chatApi = {
+  listConversations(): Promise<ChatConversation[]> {
+    return request<ChatConversation[]>('/chat/conversations');
+  },
+
+  createConversation(itemId: number, initialMessage?: string): Promise<ChatConversation> {
+    return request<ChatConversation>('/chat/conversations', {
+      method: 'POST',
+      body: JSON.stringify({
+        item_id: itemId,
+        ...(initialMessage?.trim() ? { initial_message: initialMessage.trim() } : {}),
+      }),
+    });
+  },
+
+  listMessages(conversationId: string, limit = 50, before?: string): Promise<ChatMessage[]> {
+    const params = new URLSearchParams({ limit: String(limit) });
+    if (before) params.set('before', before);
+    return request<ChatMessage[]>(`/chat/conversations/${conversationId}/messages?${params.toString()}`);
+  },
+
+  sendMessage(conversationId: string, body: string): Promise<ChatMessage> {
+    return request<ChatMessage>(`/chat/conversations/${conversationId}/messages`, {
+      method: 'POST',
+      body: JSON.stringify({ body }),
+    });
+  },
+
+  markRead(conversationId: string): Promise<{ updated: number }> {
+    return request<{ updated: number }>(`/chat/conversations/${conversationId}/read`, {
+      method: 'POST',
+    });
+  },
+
+  getUnreadCount(): Promise<{ unread_count: number }> {
+    return request<{ unread_count: number }>('/chat/unread-count');
   },
 };
