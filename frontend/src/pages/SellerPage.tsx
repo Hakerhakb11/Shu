@@ -16,9 +16,9 @@ export function SellerPage() {
   const [categories, setCategories] = useState<Category[]>([]);
   const [publishedBooks, setPublishedBooks] = useState<BookListItem[]>([]);
   const [authors, setAuthors] = useState<string[]>([]);
-  const [genres, setGenres] = useState<string[]>([]);
+  const [titles, setTitles] = useState<string[]>([]);
   const [authorMenuOpen, setAuthorMenuOpen] = useState(false);
-  const [genreMenuOpen, setGenreMenuOpen] = useState(false);
+  const [titleMenuOpen, setTitleMenuOpen] = useState(false);
   const [recentCreated, setRecentCreated] = useState<BookDetail[]>([]);
   const [editingId, setEditingId] = useState<number | null>(null);
 
@@ -63,13 +63,9 @@ export function SellerPage() {
   const loadData = useCallback(async () => {
     try {
       const cats = await catalogApi.listCategories();
-      const [authorOptions, genreOptions] = await Promise.all([
-        catalogApi.getBookAuthors(),
-        catalogApi.getBookGenres(),
-      ]);
+      const authorOptions = await catalogApi.getBookAuthors();
       setCategories(cats);
       setAuthors(authorOptions);
-      setGenres(genreOptions);
       const page = await catalogApi.listItems({ page: 1, size: 100 });
       if (cats.length > 0) {
         setCategoryId((prev) => prev || String(cats[0].id));
@@ -83,6 +79,15 @@ export function SellerPage() {
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  useEffect(() => {
+    if (title.trim().length < 2) {
+      setTitles([]);
+      return;
+    }
+    const timer = window.setTimeout(async () => setTitles(await catalogApi.getBookTitles(title)), 250);
+    return () => window.clearTimeout(timer);
+  }, [title]);
 
   useEffect(() => () => scanRequest.current?.abort(), []);
 
@@ -311,7 +316,15 @@ export function SellerPage() {
             {scanMessage && <div role="status">{scanMessage}</div>}
             <label>
               Название
-              <input required readOnly={scanning} value={title} onChange={(e) => setTitle(e.target.value)} />
+              <div className="suggestion-field">
+                <input required readOnly={scanning} value={title}
+                  onFocus={() => setTitleMenuOpen(true)}
+                  onBlur={() => window.setTimeout(() => setTitleMenuOpen(false), 120)}
+                  onChange={(e) => setTitle(e.target.value)} />
+                {titleMenuOpen && titles.length > 0 && <div className="suggestion-menu">
+                  {titles.map((item) => <button type="button" key={item} onMouseDown={() => { setTitle(item); setTitleMenuOpen(false); }}>{item}</button>)}
+                </div>}
+              </div>
             </label>
             <label>
               Автор
@@ -323,20 +336,6 @@ export function SellerPage() {
                 {authorMenuOpen && <div className="suggestion-menu">
                   {authors.filter((item) => item.toLocaleLowerCase('ru').includes(author.toLocaleLowerCase('ru'))).slice(0, 30).map((item) => (
                     <button type="button" key={item} onMouseDown={() => { setAuthor(item); setAuthorMenuOpen(false); }}>{item}</button>
-                  ))}
-                </div>}
-              </div>
-            </label>
-            <label>
-              Жанр
-              <div className="suggestion-field">
-                <input readOnly={scanning} value={chars.find((item) => item.name === 'Жанр')?.value ?? ''}
-                  onFocus={() => setGenreMenuOpen(true)}
-                  onBlur={() => window.setTimeout(() => setGenreMenuOpen(false), 120)}
-                  onChange={(e) => setChars((current) => [...current.filter((item) => item.name !== 'Жанр'), { name: 'Жанр', value: e.target.value }])} />
-                {genreMenuOpen && <div className="suggestion-menu">
-                  {genres.slice(0, 50).map((item) => (
-                    <button type="button" key={item} onMouseDown={() => { setChars((current) => [...current.filter((entry) => entry.name !== 'Жанр'), { name: 'Жанр', value: item }]); setGenreMenuOpen(false); }}>{item}</button>
                   ))}
                 </div>}
               </div>

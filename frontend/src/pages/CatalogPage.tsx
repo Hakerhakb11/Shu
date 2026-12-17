@@ -9,13 +9,13 @@ import type { Category, PaginatedBooks } from '../types';
 
 const filterFields = [
   ['search', 'Название или автор', 'search'],
-  ['condition', 'Состояние', 'text'],
+  ['condition', 'Состояние', 'select'],
   ['publisher', 'Издательство', 'text'],
   ['min_price', 'Цена от', 'number'],
   ['max_price', 'Цена до', 'number'],
-  ['year_from', 'Год от', 'number'],
-  ['year_to', 'Год до', 'number'],
 ] as const;
+
+const years = Array.from({ length: new Date().getFullYear() - 1899 }, (_, index) => new Date().getFullYear() - index);
 
 export function CatalogPage({ onCartChanged, onRequireAuth }: {
   onCartChanged: () => void;
@@ -39,9 +39,10 @@ export function CatalogPage({ onCartChanged, onRequireAuth }: {
   const bookId = Number(params.get('book'));
   params.delete('book');
   const query = params.toString();
+  const sort = params.get('sort') ?? '';
   const hasOpenBook = Number.isSafeInteger(bookId) && bookId > 0;
   const isHome = (!params.has('page') || params.get('page') === '1')
-    && ![...filterFields.map(([name]) => name), 'category_id'].some((name) => params.get(name));
+    && ![...filterFields.map(([name]) => name), 'year_from', 'year_to', 'sort', 'category_id'].some((name) => params.get(name));
 
   const navigate = (next: URLSearchParams) => {
     const search = next.size ? '?' + next.toString() : '';
@@ -82,7 +83,13 @@ export function CatalogPage({ onCartChanged, onRequireAuth }: {
       year_from: number('year_from'),
       year_to: number('year_to'),
     }).then((result) => {
-      if (current) setData(result);
+      if (current) {
+        const items = [...result.items];
+        if (sort === 'price_asc') items.sort((a, b) => a.price - b.price);
+        if (sort === 'price_desc') items.sort((a, b) => b.price - a.price);
+        if (sort === 'condition') items.sort((a, b) => (a.condition ?? '').localeCompare(b.condition ?? '', 'ru'));
+        setData({ ...result, items });
+      }
     }).catch((failure) => {
       if (current) {
         setData(null);
@@ -92,7 +99,7 @@ export function CatalogPage({ onCartChanged, onRequireAuth }: {
       if (current) setLoading(false);
     });
     return () => { current = false; };
-  }, [query, retry]);
+  }, [query, retry, sort]);
 
   const change = (name: string, value: string) => {
     const next = new URLSearchParams(draft);
@@ -103,7 +110,7 @@ export function CatalogPage({ onCartChanged, onRequireAuth }: {
   const submit = (event: FormEvent) => {
     event.preventDefault();
     const next = new URLSearchParams();
-    for (const [name] of [...filterFields, ['category_id'] as const]) {
+    for (const [name] of [...filterFields, ['year_from'] as const, ['year_to'] as const, ['category_id'] as const, ['sort'] as const]) {
       const input = draft.get(name) ?? '';
       const value = name === 'condition' || name === 'publisher' ? trimEditionText(input) : input.trim();
       if (value) next.set(name, value);
@@ -156,12 +163,23 @@ export function CatalogPage({ onCartChanged, onRequireAuth }: {
         <form id="catalog-filters" className={filtersOpen ? 'catalog-filters is-open' : 'catalog-filters'} onSubmit={submit}>
           {filterFields.map(([name, label, type]) => (
             <label key={name}>{label}
-              <input type={type} value={draft.get(name) ?? ''} onChange={(event) => change(name, event.target.value)}
-                min={type === 'number' ? (name.startsWith('year') ? 1 : 0) : undefined}
-                max={name.startsWith('year') ? 9999 : undefined}
-                step={name.includes('price') ? 'any' : undefined} />
+              {type === 'select' ? <select value={draft.get(name) ?? ''} onChange={(event) => change(name, event.target.value)}>
+                <option value="">Любое</option><option value="Новое">Новое</option><option value="Б/у">Б/у</option>
+              </select> : <input type={type} value={draft.get(name) ?? ''} onChange={(event) => change(name, event.target.value)}
+                min={type === 'number' && name.includes('price') ? 0 : undefined} step={name.includes('price') ? '0.01' : undefined} />}
             </label>
           ))}
+          <label>Сортировка
+            <select value={draft.get('sort') ?? ''} onChange={(event) => change('sort', event.target.value)}>
+              <option value="">По релевантности</option><option value="price_asc">Цена: по возрастанию</option>
+              <option value="price_desc">Цена: по убыванию</option><option value="condition">Состояние</option>
+            </select>
+          </label>
+          {(['year_from', 'year_to'] as const).map((name) => <label key={name}>{name === 'year_from' ? 'Год от' : 'Год до'}
+            <select value={draft.get(name) ?? ''} onChange={(event) => change(name, event.target.value)}>
+              <option value="">Любой год</option>{years.map((year) => <option key={year} value={year}>{year}</option>)}
+            </select>
+          </label>)}
           <label>Категория
             <select value={draft.get('category_id') ?? ''} onChange={(event) => change('category_id', event.target.value)}>
               <option value="">Все категории</option>

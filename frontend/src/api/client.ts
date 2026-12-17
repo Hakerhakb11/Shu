@@ -309,9 +309,10 @@ export const catalogApi = {
     return request<string[]>(`/catalog/book-descriptions/authors${suffix}`);
   },
 
-  getBookGenres() {
-    return request<string[]>('/catalog/book-descriptions/genres');
+  getBookTitles(query: string) {
+    return request<string[]>(`/catalog/book-descriptions/titles?query=${encodeURIComponent(query)}`);
   },
+
 
   createItem(payload: BookCreatePayload): Promise<BookDetail> {
     return request<BookDetail>('/catalog/items', {

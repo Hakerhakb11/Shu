@@ -2,6 +2,7 @@
 
 import asyncio
 import hashlib
+import html
 from datetime import datetime
 from typing import Annotated
 
@@ -57,22 +58,31 @@ async def authors(
 ) -> list[str]:
     result = await session.execute(
         text("""
-            SELECT name FROM book_authors
-            WHERE (CAST(:query AS TEXT) IS NULL OR name ILIKE '%' || CAST(:query AS TEXT) || '%')
+            SELECT DISTINCT metadata_json ->> 'author' AS name FROM book_editions
+            WHERE metadata_json ->> 'author' IS NOT NULL
+              AND (
+                CAST(:query AS TEXT) IS NULL
+                OR metadata_json ->> 'author' ILIKE '%' || CAST(:query AS TEXT) || '%'
+              )
             ORDER BY name LIMIT 100
         """), {"query": query.strip() if query else None}
     )
-    return [row[0] for row in result]
+    return [html.unescape(row[0]).strip() for row in result if row[0]]
 
 
-@router.get("/book-descriptions/genres")
-async def genres(session: Session) -> list[str]:
-    result = await session.execute(text("""
-        SELECT DISTINCT value
-        FROM book_editions, jsonb_array_elements_text(metadata_json::jsonb -> 'genres') AS value
-        WHERE value <> ''
-        ORDER BY value LIMIT 500
-    """))
+@router.get("/book-descriptions/titles")
+async def titles(
+    session: Session, query: Annotated[str | None, Query(max_length=255)] = None
+) -> list[str]:
+    result = await session.execute(
+        text("""
+            SELECT DISTINCT metadata_json ->> 'title' AS title FROM book_editions
+            WHERE metadata_json ->> 'title' IS NOT NULL
+              AND CAST(:query AS TEXT) IS NOT NULL
+              AND metadata_json ->> 'title' ILIKE '%' || CAST(:query AS TEXT) || '%'
+            ORDER BY title LIMIT 50
+        """), {"query": query.strip() if query else None}
+    )
     return [row[0] for row in result]
 
 
