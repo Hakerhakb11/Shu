@@ -27,3 +27,6 @@ app:
     jwt:
       private-key-pem: ${AUTH_JWT_PRIVATE_KEY_PEM:}
       public-key-pem: ${AUTH_JWT_PUBLIC_KEY_PEM:}
+    default-moderator:
+      email: ${AUTH_DEFAULT_MODERATOR_EMAIL:moderator@shu.local}
+      password: ${AUTH_DEFAULT_MODERATOR_PASSWORD:moderator123}
