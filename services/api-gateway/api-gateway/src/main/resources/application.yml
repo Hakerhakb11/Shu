@@ -1,0 +1,44 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: api-gateway
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          # Публичный RSA-ключ auth-service (PEM, "-----BEGIN PUBLIC KEY-----")
+          public-key-location: ${JWT_PUBLIC_KEY_LOCATION:file:/keys/public.pem}
+  cloud:
+    gateway:
+      server:
+        webflux:
+          globalcors:
+            cors-configurations:
+              '[/**]':
+                # Адреса фронтенда через запятую, например http://localhost:3000
+                allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:3000}
+                allowed-methods: GET,POST,PUT,PATCH,DELETE,OPTIONS
+                allowed-headers: "*"
+                # нужно, чтобы браузер отправлял и принимал refresh-cookie
+                allow-credentials: true
+                max-age: 3600
+
+services:
+  auth-url: ${AUTH_SERVICE_URL:http://auth:8080}
+  catalog-url: ${CATALOG_SERVICE_URL:http://catalog:5000}
+  cart-url: ${CART_SERVICE_URL:http://cart:5000}
+  chat-url: ${CHAT_SERVICE_URL:http://chat:5000}
+  payment-url: ${PAYMENT_SERVICE_URL:http://payment:5000}
+
+gateway:
+  jwt:
+    # Имя claim в JWT, из которого берётся роль для заголовка X-User-Role
+    role-claim: ${JWT_ROLE_CLAIM:role}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health

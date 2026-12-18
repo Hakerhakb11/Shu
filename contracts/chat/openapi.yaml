@@ -1,0 +1,403 @@
+openapi: 3.1.0
+info:
+  title: Chat Service API
+  version: 0.1.0
+  description: >
+    Сервис чата покупателя с продавцом для маркетплейса книг Shu (FastAPI, PostgreSQL, WebSocket).
+    Диалог привязан к объявлению о книге (item_id + buyer_id + seller_id).
+    Для real-time доставки используется WebSocket endpoint WS /chat/ws?access_token=<jwt>
+    (события message.new, messages.read, message.send, ping/pong).
+
+paths:
+  /chat/health:
+    get:
+      tags:
+        - Health
+      summary: Проверка состояния Chat Service
+      operationId: chat_health
+      responses:
+        "200":
+          description: Сервис доступен
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                  service:
+                    type: string
+
+  /chat/conversations:
+    get:
+      tags:
+        - Chat
+      summary: Получить список диалогов текущего пользователя
+      operationId: list_conversations
+      security:
+        - UserIdAuth: []
+      parameters:
+        - $ref: "#/components/parameters/UserIdHeader"
+      responses:
+        "200":
+          description: Список диалогов, отсортированный по updated_at DESC
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ConversationResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+    post:
+      tags:
+        - Chat
+      summary: Начать или открыть существующий диалог с продавцом по книге
+      operationId: start_conversation
+      security:
+        - UserIdAuth: []
+      parameters:
+        - $ref: "#/components/parameters/UserIdHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StartConversationRequest"
+      responses:
+        "200":
+          description: Возвращён существующий диалог
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConversationResponse"
+        "201":
+          description: Создан новый диалог
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConversationResponse"
+        "400":
+          description: Нельзя начать диалог с самим собой или по неодобренной книге
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: Книга не найдена в каталоге
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          description: Catalog Service временно недоступен
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /chat/conversations/{conversation_id}/messages:
+    get:
+      tags:
+        - Chat
+      summary: Получить историю сообщений диалога
+      operationId: list_messages
+      security:
+        - UserIdAuth: []
+      parameters:
+        - $ref: "#/components/parameters/UserIdHeader"
+        - name: conversation_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+        - name: before
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Список сообщений в хронологическом порядке
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/MessageResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Пользователь не является участником диалога
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Диалог не найден
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+    post:
+      tags:
+        - Chat
+      summary: Отправить сообщение в диалог
+      operationId: send_message
+      security:
+        - UserIdAuth: []
+      parameters:
+        - $ref: "#/components/parameters/UserIdHeader"
+        - name: conversation_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SendMessageRequest"
+      responses:
+        "201":
+          description: Сообщение сохранено и отправлено участникам по WebSocket
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MessageResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Пользователь не является участником диалога
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Диалог не найден
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /chat/conversations/{conversation_id}/read:
+    post:
+      tags:
+        - Chat
+      summary: Отметить входящие сообщения в диалоге прочитанными
+      operationId: mark_conversation_read
+      security:
+        - UserIdAuth: []
+      parameters:
+        - $ref: "#/components/parameters/UserIdHeader"
+        - name: conversation_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Количество обновлённых сообщений
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MarkReadResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Пользователь не является участником диалога
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Диалог не найден
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /chat/unread-count:
+    get:
+      tags:
+        - Chat
+      summary: Получить общее количество непрочитанных сообщений пользователя
+      operationId: get_unread_count
+      security:
+        - UserIdAuth: []
+      parameters:
+        - $ref: "#/components/parameters/UserIdHeader"
+      responses:
+        "200":
+          description: Общее число непрочитанных сообщений
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UnreadCountResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+components:
+  securitySchemes:
+    UserIdAuth:
+      type: apiKey
+      in: header
+      name: X-User-Id
+      description: Идентификатор пользователя, передаваемый API Gateway после проверки JWT
+
+  parameters:
+    UserIdHeader:
+      name: X-User-Id
+      in: header
+      required: true
+      schema:
+        type: string
+
+  responses:
+    Unauthorized:
+      description: Отсутствует или некорректен X-User-Id
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+
+  schemas:
+    StartConversationRequest:
+      type: object
+      required:
+        - item_id
+      properties:
+        item_id:
+          type: integer
+          minimum: 1
+        initial_message:
+          type: string
+          maxLength: 2000
+          nullable: true
+
+    SendMessageRequest:
+      type: object
+      required:
+        - body
+      properties:
+        body:
+          type: string
+          minLength: 1
+          maxLength: 2000
+
+    MessageResponse:
+      type: object
+      required:
+        - id
+        - conversation_id
+        - sender_id
+        - body
+        - is_read
+        - created_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        conversation_id:
+          type: string
+          format: uuid
+        sender_id:
+          type: string
+        body:
+          type: string
+        is_read:
+          type: boolean
+        read_at:
+          type: string
+          format: date-time
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+
+    ConversationResponse:
+      type: object
+      required:
+        - id
+        - item_id
+        - buyer_id
+        - seller_id
+        - item_title
+        - unread_count
+        - created_at
+        - updated_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        item_id:
+          type: integer
+        buyer_id:
+          type: string
+        seller_id:
+          type: string
+        item_title:
+          type: string
+        item_image_url:
+          type: string
+          nullable: true
+        item_price:
+          type: number
+          nullable: true
+        item_deal_type:
+          type: string
+          nullable: true
+        last_message:
+          $ref: "#/components/schemas/MessageResponse"
+          nullable: true
+        unread_count:
+          type: integer
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    MarkReadResponse:
+      type: object
+      required:
+        - updated
+      properties:
+        updated:
+          type: integer
+
+    UnreadCountResponse:
+      type: object
+      required:
+        - unread_count
+      properties:
+        unread_count:
+          type: integer
+
+    ErrorResponse:
+      type: object
+      required:
+        - detail
+      properties:
+        detail:
+          type: string
+        error_code:
+          type: string

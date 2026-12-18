@@ -1,76 +1,245 @@
-name: map-drop
+name: shu
 
 services:
+  # api-gateway────────────────────────────────────────────────────────────────────────────
+  api-gateway:
+    build: services/api-gateway/api-gateway
+    container_name: shu-api-gateway
+    ports:
+      - "${API_GATEWAY_PORT:-8080}:8080"
+    environment:
+      AUTH_SERVICE_URL: http://auth:8080
+      CATALOG_SERVICE_URL: http://catalog:5000
+      CART_SERVICE_URL: http://cart:5000
+      CHAT_SERVICE_URL: http://chat:5000
+      PAYMENT_SERVICE_URL: http://payment:5000
+      JWT_ROLE_CLAIM: ${JWT_ROLE_CLAIM:-role}
+    volumes:
+      - ${JWT_PUBLIC_KEY_PATH:-./keys/public.pem}:/keys/public.pem:ro
+    depends_on:
+      - auth
+      - catalog
+      - cart
+      - chat
+      - payment
+  # auth────────────────────────────────────────────────────────────────────────────
+  auth:
+    build: services/auth-service
+    container_name: shu-auth-service
+    restart: unless-stopped
+    ports:
+      - "${AUTH_SERVICE_PORT:-8081}:8080"
+    environment:
+      AUTH_DB_URL: jdbc:postgresql://auth-postgres:5432/${AUTH_DB_NAME:-auth_db}
+      AUTH_DB_USER: ${AUTH_DB_USER:-auth_user}
+      AUTH_DB_PASSWORD: ${AUTH_DB_PASSWORD:-auth_password}
+      REDIS_HOST: redis
+      AUTH_COOKIE_SECURE: "${AUTH_COOKIE_SECURE:-false}"
+      AUTH_JWT_PRIVATE_KEY_PEM: ${AUTH_JWT_PRIVATE_KEY_PEM:-}
+      AUTH_JWT_PUBLIC_KEY_PEM: ${AUTH_JWT_PUBLIC_KEY_PEM:-}
+    depends_on:
+      auth-postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
   auth-postgres:
     image: postgres:18
-    container_name: map-drop-auth-postgres
+    container_name: shu-auth-postgres
     restart: unless-stopped
-    environment:
-      POSTGRES_USER: ${AUTH_DB_USER:-auth_user}
-      POSTGRES_PASSWORD: ${AUTH_DB_PASSWORD:-auth_password}
-      POSTGRES_DB: ${AUTH_DB_NAME:-auth_db}
     ports:
       - "${AUTH_DB_PORT:-5432}:5432"
     volumes:
       - auth_pgdata:/var/lib/postgresql
+    environment:
+      POSTGRES_DB: ${AUTH_DB_NAME:-auth_db}
+      POSTGRES_USER: ${AUTH_DB_USER:-auth_user}
+      POSTGRES_PASSWORD: ${AUTH_DB_PASSWORD:-auth_password}
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      test: [ "CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}" ]
       interval: 10s
       timeout: 5s
       retries: 10
 
+  # catalog────────────────────────────────────────────────────────────────────────────
+  catalog:
+    build: services/catalog-service
+    container_name: shu-catalog-service
+    command: ["sh", "-c", "alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port 5000"]
+    ports:
+      - "127.0.0.1:${CATALOG_SERVICE_PORT:-8082}:5000"
+    environment:
+      CATALOG_DB_HOST: catalog-postgres
+      CATALOG_DB_PORT: 5432
+      CATALOG_DB_NAME: ${CATALOG_DB_NAME:-catalog_db}
+      CATALOG_DB_USER: ${CATALOG_DB_USER:-catalog_user}
+      CATALOG_DB_PASSWORD: ${CATALOG_DB_PASSWORD:-catalog_password}
+      REDIS_HOST: redis
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_BOOK_MODEL: ${GEMINI_BOOK_MODEL:-gemini-3.5-flash-lite}
+    depends_on:
+      catalog-postgres:
+        condition: service_healthy
   catalog-postgres:
     image: postgres:18
-    container_name: map-drop-catalog-postgres
+    container_name: shu-catalog-postgres
     restart: unless-stopped
-    environment:
-      POSTGRES_USER: ${CATALOG_DB_USER:-catalog_user}
-      POSTGRES_PASSWORD: ${CATALOG_DB_PASSWORD:-catalog_password}
-      POSTGRES_DB: ${CATALOG_DB_NAME:-catalog_db}
     ports:
       - "${CATALOG_DB_PORT:-5433}:5432"
     volumes:
       - catalog_pgdata:/var/lib/postgresql
+    environment:
+      POSTGRES_DB: ${CATALOG_DB_NAME:-catalog_db}
+      POSTGRES_USER: ${CATALOG_DB_USER:-catalog_user}
+      POSTGRES_PASSWORD: ${CATALOG_DB_PASSWORD:-catalog_password}
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      test: [ "CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}" ]
       interval: 10s
       timeout: 5s
       retries: 10
 
+  # cart────────────────────────────────────────────────────────────────────────────
+  cart:
+    build: services/cart-service
+    container_name: shu-cart-service
+    restart: unless-stopped
+    ports:
+      - "${CART_SERVICE_PORT:-8083}:5000"
+    environment:
+      REDIS_URL: redis://redis:6379/1
+      CATALOG_SERVICE_URL: http://catalog:5000
+    depends_on:
+      redis:
+        condition: service_healthy
   cart-postgres:
     image: postgres:18
-    container_name: map-drop-cart-postgres
+    container_name: shu-cart-postgres
     restart: unless-stopped
-    environment:
-      POSTGRES_USER: ${CART_DB_USER:-cart_user}
-      POSTGRES_PASSWORD: ${CART_DB_PASSWORD:-cart_password}
-      POSTGRES_DB: ${CART_DB_NAME:-cart_db}
     ports:
       - "${CART_DB_PORT:-5434}:5432"
     volumes:
       - cart_pgdata:/var/lib/postgresql
+    environment:
+      POSTGRES_DB: ${CART_DB_NAME:-cart_db}
+      POSTGRES_USER: ${CART_DB_USER:-cart_user}
+      POSTGRES_PASSWORD: ${CART_DB_PASSWORD:-cart_password}
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      test: [ "CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}" ]
       interval: 10s
       timeout: 5s
       retries: 10
 
+  # chat────────────────────────────────────────────────────────────────────────────
+  chat:
+    build: services/chat-service
+    container_name: shu-chat-service
+    restart: unless-stopped
+    command: ["sh", "-c", "alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port 5000"]
+    ports:
+      - "${CHAT_SERVICE_PORT:-8084}:5000"
+    environment:
+      CHAT_DB_HOST: chat-postgres
+      CHAT_DB_PORT: 5432
+      CHAT_DB_NAME: ${CHAT_DB_NAME:-chat_db}
+      CHAT_DB_USER: ${CHAT_DB_USER:-chat_user}
+      CHAT_DB_PASSWORD: ${CHAT_DB_PASSWORD:-chat_password}
+      CATALOG_SERVICE_URL: http://catalog:5000
+    depends_on:
+      chat-postgres:
+        condition: service_healthy
+  chat-postgres:
+    image: postgres:18
+    container_name: shu-chat-postgres
+    restart: unless-stopped
+    ports:
+      - "${CHAT_DB_PORT:-5435}:5432"
+    volumes:
+      - chat_pgdata:/var/lib/postgresql
+    environment:
+      POSTGRES_DB: ${CHAT_DB_NAME:-chat_db}
+      POSTGRES_USER: ${CHAT_DB_USER:-chat_user}
+      POSTGRES_PASSWORD: ${CHAT_DB_PASSWORD:-chat_password}
+    healthcheck:
+      test: [ "CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}" ]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  # payment────────────────────────────────────────────────────────────────────────────
+  payment:
+    build: services/payment-service
+    container_name: shu-payment-service
+    restart: unless-stopped
+    command: ["sh", "-c", "alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port 5000"]
+    ports:
+      - "${PAYMENT_SERVICE_PORT:-8086}:5000"
+    environment:
+      PAYMENT_DB_HOST: payment-postgres
+      PAYMENT_DB_PORT: 5432
+      PAYMENT_DB_NAME: ${PAYMENT_DB_NAME:-payment_db}
+      PAYMENT_DB_USER: ${PAYMENT_DB_USER:-payment_user}
+      PAYMENT_DB_PASSWORD: ${PAYMENT_DB_PASSWORD:-payment_password}
+      CART_SERVICE_URL: http://cart:5000
+      CATALOG_SERVICE_URL: http://catalog:5000
+      YOOKASSA_SHOP_ID: ${YOOKASSA_SHOP_ID:-}
+      YOOKASSA_SECRET_KEY: ${YOOKASSA_SECRET_KEY:-}
+      YOOKASSA_TEST_ONLY: ${YOOKASSA_TEST_ONLY:-true}
+      PAYMENT_RETURN_URL: ${PAYMENT_RETURN_URL:-http://localhost:3000}
+    depends_on:
+      payment-postgres:
+        condition: service_healthy
+  payment-postgres:
+    image: postgres:18
+    container_name: shu-payment-postgres
+    restart: unless-stopped
+    ports:
+      - "${PAYMENT_DB_PORT:-5436}:5432"
+    volumes:
+      - payment_pgdata:/var/lib/postgresql
+    environment:
+      POSTGRES_DB: ${PAYMENT_DB_NAME:-payment_db}
+      POSTGRES_USER: ${PAYMENT_DB_USER:-payment_user}
+      POSTGRES_PASSWORD: ${PAYMENT_DB_PASSWORD:-payment_password}
+    healthcheck:
+      test: [ "CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}" ]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  frontend:
+    build: frontend
+    container_name: shu-frontend
+    restart: unless-stopped
+    ports:
+      - "${FRONTEND_PORT:-3000}:80"
+    depends_on:
+      - api-gateway
+
   redis:
     image: redis:8-alpine
-    container_name: map-drop-redis
+    container_name: shu-redis
     restart: unless-stopped
     ports:
       - "${REDIS_PORT:-6379}:6379"
     volumes:
       - redis_data:/data
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: [ "CMD", "redis-cli", "ping" ]
       interval: 10s
       timeout: 5s
       retries: 10
+
+  # contracts / docs────────────────────────────────────────────────────────────────────────
+  contracts:
+    build: contracts
+    container_name: shu-contracts
+    restart: unless-stopped
+    ports:
+      - "${CONTRACTS_PORT:-8085}:8080"
 
 volumes:
   auth_pgdata:
   catalog_pgdata:
   cart_pgdata:
+  chat_pgdata:
+  payment_pgdata:
   redis_data:

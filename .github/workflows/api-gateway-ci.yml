@@ -15,7 +15,7 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: services/api-gateway
+        working-directory: services/api-gateway/api-gateway
 
     steps:
       - name: Checkout repository
@@ -27,6 +27,7 @@ jobs:
           java-version: '21'
           distribution: 'temurin'
           cache: 'maven'
+          cache-dependency-path: services/api-gateway/api-gateway/pom.xml
 
       - name: Build and run tests with Maven
         run: mvn -B test
