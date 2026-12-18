@@ -15,7 +15,10 @@ def clean(value: str) -> str:
 
 
 async def main() -> None:
-    database_url = os.environ.get("CATALOG_DATABASE_URL", "postgresql://catalog_user:catalog_password@catalog-postgres:5432/catalog_db")
+    database_url = os.environ.get(
+        "CATALOG_DATABASE_URL",
+        "postgresql://catalog_user:catalog_password@catalog-postgres:5432/catalog_db",
+    )
     connection = await asyncpg.connect(database_url)
     inserted = 0
     found = 0
@@ -86,14 +89,17 @@ async def main() -> None:
                     edition["key"],
                     edition["work_id"],
                     extract[:12000],
-                    json.dumps({
-                        "source": "wikipedia",
-                        "source_url": source_url,
-                        "license": "CC-BY-SA-4.0",
-                        "license_url": LICENSE_URL,
-                        "language": "ru",
-                        "modified": True,
-                    }, ensure_ascii=False),
+                    json.dumps(
+                        {
+                            "source": "wikipedia",
+                            "source_url": source_url,
+                            "license": "CC-BY-SA-4.0",
+                            "license_url": LICENSE_URL,
+                            "language": "ru",
+                            "modified": True,
+                        },
+                        ensure_ascii=False,
+                    ),
                     origin,
                 )
                 inserted += result == "INSERT 0 1"

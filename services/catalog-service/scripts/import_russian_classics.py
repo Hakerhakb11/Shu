@@ -21,7 +21,10 @@ def values(items: Iterable[str | None], limit: int = 20) -> list[str]:
 
 
 async def main() -> None:
-    database_url = os.environ.get("CATALOG_DATABASE_URL", "postgresql://catalog_user:catalog_password@catalog-postgres:5432/catalog_db")
+    database_url = os.environ.get(
+        "CATALOG_DATABASE_URL",
+        "postgresql://catalog_user:catalog_password@catalog-postgres:5432/catalog_db",
+    )
     connection = await asyncpg.connect(database_url)
     inserted = 0
     try:
